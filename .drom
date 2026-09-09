@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-071da4fbff5745db54a7d9062188443a:.
+d96bd93d0feb56393070acd3bd94bd6e:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -16,11 +16,13 @@ version:0.9.0
 # begin context for .gitignore
 # file .gitignore
 d3e538410fed8c8dfe5fa921e0fec800:.gitignore
+6a98da85cc84b51dea968d26e637ce2e:.gitignore
+1d3d36a961aeb0324ca39632d1310857:.gitignore
 # end context for .gitignore
 
 # begin context for Makefile
 # file Makefile
-52c675b9e092e6c78c00d6105cab2ccd:Makefile
+5cd5675ab19834f0bf10a6ea59f2d329:Makefile
 # end context for Makefile
 
 # begin context for docs/README.txt
@@ -46,6 +48,8 @@ c8281f46ba9a11d0b61bc8ef67eaa357:docs/style.css
 # begin context for drom.toml
 # file drom.toml
 7af27ee6accc7e7a382cf4c0e9678762:drom.toml
+4789fc454f8eb281f79bc4e147ae45ec:drom.toml
+ac156313d636d065df232dfcdd2572e4:drom.toml
 # end context for drom.toml
 
 # begin context for dune
@@ -55,7 +59,7 @@ c8281f46ba9a11d0b61bc8ef67eaa357:docs/style.css
 
 # begin context for dune-project
 # file dune-project
-7ac2353b8200536a436a6eb4f703bc36:dune-project
+0935fab00e667a70b06506ec4116675a:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -263,10 +267,20 @@ ba83ed3451190b6eaa40d0d410fab5bd:opam/sql_ast.opam
 905be88684af98a93e324ff1c55c876c:opam/sql_preproc.opam
 # end context for opam/sql_preproc.opam
 
+# begin context for opam/superbol-dap-server.opam
+# file opam/superbol-dap-server.opam
+c87ead4ffd8cf072852721a8e6f9c165:opam/superbol-dap-server.opam
+# end context for opam/superbol-dap-server.opam
+
 # begin context for opam/superbol-free.opam
 # file opam/superbol-free.opam
 c8d31a4c2cbc76643a0c577ebd9d47b0:opam/superbol-free.opam
 # end context for opam/superbol-free.opam
+
+# begin context for opam/superbol-gdb-adapter.opam
+# file opam/superbol-gdb-adapter.opam
+a6bd688368843166e4c28f6e53383376:opam/superbol-gdb-adapter.opam
+# end context for opam/superbol-gdb-adapter.opam
 
 # begin context for opam/superbol-studio-oss.opam
 # file opam/superbol-studio-oss.opam
@@ -582,6 +596,36 @@ aac388121edf9742ecd004075a34b109:src/autofonce/ez_win32/package.toml
 # file src/autofonce/ez_win32/version.mlt
 a18438bf6e347bb93779045b0a7006d1:src/autofonce/ez_win32/version.mlt
 # end context for src/autofonce/ez_win32/version.mlt
+
+# begin context for src/dap/superbol-dap-server/dune
+# file src/dap/superbol-dap-server/dune
+b53e4bb12be4ed42eb537c3aaefd4f70:src/dap/superbol-dap-server/dune
+# end context for src/dap/superbol-dap-server/dune
+
+# begin context for src/dap/superbol-dap-server/linking_flags.sh
+# file src/dap/superbol-dap-server/linking_flags.sh
+9fdfca3cc53df639758ff04fe09d3243:src/dap/superbol-dap-server/linking_flags.sh
+# end context for src/dap/superbol-dap-server/linking_flags.sh
+
+# begin context for src/dap/superbol-dap-server/version.mlt
+# file src/dap/superbol-dap-server/version.mlt
+a18438bf6e347bb93779045b0a7006d1:src/dap/superbol-dap-server/version.mlt
+# end context for src/dap/superbol-dap-server/version.mlt
+
+# begin context for src/dap/superbol-gdb-adapter/dune
+# file src/dap/superbol-gdb-adapter/dune
+a4ce0bbf90c5b333d64284b7bf1c21b5:src/dap/superbol-gdb-adapter/dune
+# end context for src/dap/superbol-gdb-adapter/dune
+
+# begin context for src/dap/superbol-gdb-adapter/index.mld
+# file src/dap/superbol-gdb-adapter/index.mld
+5c4c1a8999b88f0cb033832f66e85a88:src/dap/superbol-gdb-adapter/index.mld
+# end context for src/dap/superbol-gdb-adapter/index.mld
+
+# begin context for src/dap/superbol-gdb-adapter/version.mlt
+# file src/dap/superbol-gdb-adapter/version.mlt
+a18438bf6e347bb93779045b0a7006d1:src/dap/superbol-gdb-adapter/version.mlt
+# end context for src/dap/superbol-gdb-adapter/version.mlt
 
 # begin context for src/h2mlstubs/dune
 # file src/h2mlstubs/dune
