@@ -69,4 +69,7 @@ depends: [
   "odoc" {with-doc}
   "dune" {>= "3.17.0" & < "3.19.0"}
 ]
+depopts: [
+  "superbol-dap-server-osx" {= version}
+]
 # Content of `opam-trailer` field:

@@ -51,6 +51,7 @@ install: [
 depends: [
   "ocaml" {>= "4.14.2"}
   "dune" {>= "3.17.0"}
+  "ocplib_stuff-windows" {>= "0.4.0" & < "1.0.0"}
   "lwt-windows" {>= "5" & < "5.9"}
   "logs-windows" {}
   "dap-windows" {>= "1.1.0"}

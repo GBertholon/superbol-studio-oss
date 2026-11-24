@@ -274,6 +274,9 @@
    odoc
    (dune (and ( >= 3.17.0 )( < 3.19.0 )))
   )
+ (depopts
+   (superbol-dap-server (= :version))
+ )
  )
 
 (package
@@ -1153,11 +1156,11 @@
    (ocaml (>= 4.14.2))
    (yojson ( >= 2.2 ))
    (superbol-gdb-adapter (= :version))
+   (ocplib_stuff (and (>= 0.4.0) (< 1.0.0)))
    (lwt (and ( >= 5 )( < 5.9 )))
    logs
    (fmt ( >= 0.11.0 ))
    (dap ( >= 1.1.0 ))
-   (cmdliner (and ( >= 1.3.0 )( < 2 )))
    (angstrom ( >= 0.16.1 ))
    ppx_deriving_yojson
    ppx_deriving
@@ -1178,6 +1181,7 @@
 
  (depends
    (ocaml (>= 4.14.2))
+   (ocplib_stuff (and (>= 0.4.0) (< 1.0.0)))
    (lwt (and ( >= 5 )( < 5.9 )))
    logs
    (dap ( >= 1.1.0 ))

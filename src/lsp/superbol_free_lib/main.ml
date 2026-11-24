@@ -24,7 +24,7 @@ let public_subcommands = [
   Command_lsp.cmd;
   Command_project_files.cmd;
   Command_sql.preproc_cmd;
-]
+] @ Command_dap.cmds
 
 let () =
   Cobol_common.init_default_exn_printers ()

@@ -12,9 +12,7 @@
 (*                                                                        *)
 (**************************************************************************)
 
-module Int_map = Map.Make (Int)
-module Str_map = Map.Make (String)
-module Str_set = Set.Make (String)
+open EzCompat
 
 module Log = struct
   let error _ : unit = ()
@@ -22,40 +20,17 @@ module Log = struct
   let info _ : unit = ()
 end
 
-module Vscode = struct
-  type window
-
-  module Window = struct
-    let create_terminal ~name:_ () : window = assert false
-  end
-
-  module Terminal = struct
-    let send_text (_t : window) ~text:_ () : unit = assert false
-    let show (_t : window) () : unit = assert false
-    let dispose (_t : window) : unit = assert false
-  end
-end
-
-(* FIXME: remove NODE *)
-module Node = struct
-  module Events = struct
-    module Event_emitter = struct
-      type t = unit
-
-      let create () = ()
-      let emit _ ~event_name:_ ~args:_ : unit = ()
-      let on _ ~event_name:_ ~listener:_ : unit = ()
-      let once _ ~event_name:_ ~listener:_ : unit = ()
-    end
-  end
-end
-
-module Gdb_tty = struct
+module Terminal = struct
+  (* Terminal where the debugged program runs. *)
+  (* TODO: Add support for integrated terminal. *)
   type t =
-    | Bool of bool
-    | String of string
-    (* vscode, xterm, gnome-terminal, xfce4-terminal, konsole, external *)
-    | Other of unit
+    | No_terminal
+    | External
+    (* Only on Unix: *)
+    | Xterm
+    | Gnome_terminal
+    | Xfce4_terminal
+    | Konsole
 end
 
 module Symbol = struct
@@ -616,7 +591,7 @@ module Debugger_variable = struct
     size : int;
     mutable value : string;
     mutable parent : t option;
-    mutable children : t Str_map.t;
+    mutable children : t StringMap.t;
     displayable_type : string;
     details : Variable_detail.t list;
   }
@@ -633,7 +608,7 @@ module Debugger_variable = struct
       size;
       value = "unset";
       parent = None;
-      children = Str_map.empty;
+      children = StringMap.empty;
       displayable_type = Variable_type.to_string type_;
       details;
     }
@@ -641,9 +616,9 @@ module Debugger_variable = struct
   let add_child dv child =
     assert (child.parent = None);
     child.parent <- Some dv;
-    dv.children <- Str_map.add child.cob_name child dv.children
+    dv.children <- StringMap.add child.cob_name child dv.children
 
-  let has_children dv = Str_map.cardinal dv.children > 0
+  let has_children dv = StringMap.cardinal dv.children > 0
 
   (* Update the variable's value.
      Called mainly on raw storage (locals/stack), and also

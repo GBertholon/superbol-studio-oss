@@ -72,6 +72,9 @@ superbol_cache = "version"
 superbol_platform = "version"
 superbol_preprocs = "version"
 vscode-json = "version"
+[dependencies.superbol-dap-server]
+version = "version"
+opt = true
 [dependencies.ez_api]
 libname = "ez_api.encoding"
 version = ">=2.0"
@@ -93,4 +96,8 @@ cmdliner = "<2"
 #  dune-stanzas = "(foreign_stubs (language c) (names mapfile_stubs))" 
 #  static-clibs = "unix" 
 [fields]
-# ...
+dune-libraries = """
+   (select command_dap.ml from
+     (superbol-dap-server -> command_dap.available.ml)
+     (-> command_dap.unavailable.ml))
+"""

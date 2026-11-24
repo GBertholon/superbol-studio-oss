@@ -12,8 +12,8 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open EzCompat
 include Types
-module Dict = Map.Make (String)
 
 type 'a event_sender =
   (module Debug_protocol.EVENT with type Payload.t = 'a) -> 'a -> unit Lwt.t
@@ -22,9 +22,9 @@ type event_emitter = { event_emitter : 'a. 'a event_sender }
 
 type t = {
   mutable gdb_path : string;
-  mutable proc_env : string Dict.t;
+  mutable proc_env : string StringMap.t;
   mutable no_debug : bool;
-  mutable gdb_tty : Types.Gdb_tty.t;
+  mutable terminal : Types.Terminal.t;
   mutable cobcrun_path : string;
   mutable gdb_target_wrapper_path : string;
   mutable use_cobcrun : bool;
@@ -37,7 +37,7 @@ type t = {
   mutable subroutine : int; (* for step into / step over *)
   mutable map : Source_map.t;
   mutable tok : int;
-  mutable handlers : (Mi_node.result -> unit) Int_map.t;
+  mutable handlers : (Mi_node.result -> unit) IntMap.t;
   mutable process : Lwt_process.process_full option;
   mutable tty_name : string option;
   mutable tty_pid : int option;
@@ -64,16 +64,16 @@ let error ?src fmt =
        Error msg)
     fmt
 
-let init mi2 gdb_path proc_env no_debug gdb_tty cobcrun_path gdb_target_wrapper_path
+let init mi2 gdb_path proc_env no_debug terminal cobcrun_path gdb_target_wrapper_path
     use_cobcrun source_dirs =
   let proc_env =
-    let env = Dict.of_seq @@ Util.get_env () in
-    Dict.union (fun _n _v1 v2 -> Some v2) env proc_env
+    let env = StringMap.of_seq @@ Util.get_env () in
+    StringMap.union (fun _n _v1 v2 -> Some v2) env proc_env
   in
   mi2.gdb_path <- gdb_path;
   mi2.proc_env <- proc_env;
   mi2.no_debug <- no_debug;
-  mi2.gdb_tty <- gdb_tty;
+  mi2.terminal <- terminal;
   mi2.cobcrun_path <- cobcrun_path;
   mi2.gdb_target_wrapper_path <- gdb_target_wrapper_path;
   mi2.use_cobcrun <- use_cobcrun;
@@ -99,7 +99,7 @@ end = struct
     Lwt.async @@ fun () -> event_emitter (module Dp.Terminated_event) payload
 
   let signal_stop ({ event_emitter; _ } : t) anode =
-    let thread_id = Mi_node.(afield anode "id" |> Value.int) in
+    let thread_id = Mi_node.(afield anode "thread-id" |> Value.int) in
     let payload =
       Dp.Stopped_event.Payload.make ~reason:(Custom "user request")
         ~thread_id:(Some thread_id) ()
@@ -107,7 +107,7 @@ end = struct
     Lwt.async @@ fun () -> event_emitter (module Dp.Stopped_event) payload
 
   let stopped ({ event_emitter; _ } : t) anode =
-    let thread_id = Mi_node.(afield anode "id" |> Value.int) in
+    let thread_id = Mi_node.(afield anode "thread-id" |> Value.int) in
     let payload =
       Dp.Stopped_event.Payload.make ~reason:Exception ()
         ~thread_id:(Some thread_id)
@@ -115,7 +115,7 @@ end = struct
     Lwt.async @@ fun () -> event_emitter (module Dp.Stopped_event) payload
 
   let step_end ({ event_emitter; _ } : t) anode =
-    let thread_id = Mi_node.(afield anode "id" |> Value.int) in
+    let thread_id = Mi_node.(afield anode "thread-id" |> Value.int) in
     let payload =
       Dp.Stopped_event.Payload.make ~reason:Step
         ~all_threads_stopped:(Some true) ~thread_id:(Some thread_id) ()
@@ -123,7 +123,7 @@ end = struct
     Lwt.async @@ fun () -> event_emitter (module Dp.Stopped_event) payload
 
   let step_out_end ({ event_emitter; _ } : t) anode =
-    let thread_id = Mi_node.(afield anode "id" |> Value.int) in
+    let thread_id = Mi_node.(afield anode "thread-id" |> Value.int) in
     let payload =
       Dp.Stopped_event.Payload.make ~reason:Step
         ~all_threads_stopped:(Some true) ~thread_id:(Some thread_id) ()
@@ -140,9 +140,13 @@ end = struct
     let payload = Dp.Thread_event.Payload.make ~reason:Exited ~thread_id in
     Lwt.async @@ fun () -> event_emitter (module Dp.Thread_event) payload
 
+  (* The session ends with the program. *)
   let exited_normally ({ event_emitter; _ } : t) _anode =
-    let payload = Dp.Exited_event.Payload.make ~exit_code:0 in
-    Lwt.async @@ fun () -> event_emitter (module Dp.Exited_event) payload
+    let exited = Dp.Exited_event.Payload.make ~exit_code:0 in
+    let terminated = Dp.Terminated_event.Payload.make () in
+    Lwt.async @@ fun () ->
+    let%lwt () = event_emitter (module Dp.Exited_event) exited in
+    event_emitter (module Dp.Terminated_event) terminated
 
   let message ({ event_emitter; _ } : t) kind output =
     let category =
@@ -195,7 +199,7 @@ let send_command mi2 command ?(on_failure = Reject) () : Mi_node.result Lwt.t =
   | Some _ ->
       mi2.tok <- mi2.tok + 1;
       mi2.handlers <-
-        Int_map.add mi2.tok
+        IntMap.add mi2.tok
           (fun (rnode : Mi_node.result) ->
              (* NOTE: node is always valid (if it can't be
                 parsed, the handler can not even be called *)
@@ -216,7 +220,7 @@ let send_user_input mi2 command ?(thread_id = 0) ?(frame_level = 0) () : unit Lw
   match mi2.process with
   | Some _ ->
       mi2.tok <- mi2.tok + 1;
-      mi2.handlers <- Int_map.add mi2.tok ignore mi2.handlers;
+      mi2.handlers <- IntMap.add mi2.tok ignore mi2.handlers;
       stdin mi2 "%d%s" mi2.tok command
   | None -> Lwt.fail @@ error "Child process not started"
 
@@ -327,9 +331,9 @@ let get_stack mi2 thread_id max_frame_levels : Stack.t list Lwt.t =
 let rec create ({ event_emitter } : event_emitter) =
   {
     gdb_path = "";
-    proc_env = Dict.empty;
+    proc_env = StringMap.empty;
     no_debug = false;
-    gdb_tty = Bool false;
+    terminal = No_terminal;
     cobcrun_path = "";
     gdb_target_wrapper_path = "";
     use_cobcrun = false;
@@ -342,7 +346,7 @@ let rec create ({ event_emitter } : event_emitter) =
     subroutine = -1;
     map = Source_map.empty;
     tok = 0;
-    handlers = Int_map.empty;
+    handlers = IntMap.empty;
     process = None;
     tty_name = None;
     tty_pid = None;
@@ -388,7 +392,7 @@ and load_or_attach mi2 cwd target ?target_args group =
     in
     let args = [| "gdb"; "--interpreter=mi2"; "--quiet" |] in
     let env =
-      Dict.to_seq mi2.proc_env
+      StringMap.to_seq mi2.proc_env
       |> Seq.map (fun (k, v) -> Format.sprintf "%s=%s" k v)
       |> Array.of_seq
     in
@@ -449,9 +453,9 @@ and on_mi_node mi2 (node : Mi_node.t) =
   | Result ({ token; class_; _ } as rnode) ->
       (* result = ^ *)
       let tok = match token with Some t -> t | _ -> 0 in
-      begin match Int_map.find_opt tok mi2.handlers with
+      begin match IntMap.find_opt tok mi2.handlers with
         | Some handler ->
-            mi2.handlers <- Int_map.remove tok mi2.handlers;
+            mi2.handlers <- IntMap.remove tok mi2.handlers;
             handler rnode
         | None ->
             if class_ = Error then
@@ -1047,29 +1051,15 @@ and result_is expected p =
   Lwt.return (rnode.class_ = expected)
 
 and setup_terminal mi2 target : unit Lwt.t =
-  match mi2.gdb_tty with
-  | Bool false | Other _ -> Lwt.return ()
-  | (Bool true | String _) when Sys.win32 ->
+  match mi2.terminal with
+  | No_terminal -> Lwt.return ()
+  | External when Sys.win32 ->
       mi2.new_console <- true;
       Lwt.return ()
-  | String "vscode" -> (
-      (* NOTE: only on Unix-like *)
-      let sleep_cmd = "sleep " ^ string_of_int mi2.session_id in
-      let t = Vscode.Window.create_terminal ~name:"GnuCOBOL Debug Display" () in
-      (* TODO: missing location argument *)
-      Vscode.Terminal.send_text t ~text:"trap '' 2;" ();
-      Vscode.Terminal.send_text t ~text:("clear; " ^ sleep_cmd) ();
-      Vscode.Terminal.show t ();
-      let%lwt tty_pid_opt = find_tty_retry mi2 in
-      match tty_pid_opt with
-      | Some (tty, pid) ->
-          mi2.tty_name <- Some tty;
-          mi2.tty_pid <- Some pid;
-          Lwt.return ()
-      | None ->
-          Vscode.Terminal.dispose t;
-          Lwt.return ())
-  | Bool true | String _ -> (
+  | _ when Sys.win32 ->
+      Lwt.fail @@ error
+        "Only the external terminal is available on Windows"
+  | _ -> (
       let disp_target =
         if String.length target > 50 then
           "..." ^ String.sub target (String.length target - 50) 50
@@ -1078,11 +1068,11 @@ and setup_terminal mi2 target : unit Lwt.t =
       let title = "GnuCOBOL Debug - " ^ disp_target in
       let sleep_cmd = "sleep " ^ string_of_int mi2.session_id in
       let cmd, args =
-        match mi2.gdb_tty with
-        | String "gnome-terminal" ->
+        match mi2.terminal with
+        | Gnome_terminal ->
             ( "gnome-terminal",
               [| "--title"; title; "--"; "bash"; "-c"; sleep_cmd ^ ";" |] )
-        | String "konsole" ->
+        | Konsole ->
             ( "konsole",
               [|
                 "--title";
@@ -1093,7 +1083,7 @@ and setup_terminal mi2 target : unit Lwt.t =
                 "-e";
                 sleep_cmd;
               |] )
-        | String "xfce4-terminal" ->
+        | Xfce4_terminal ->
             ( "xfce4-terminal",
               [|
                 "--title";
@@ -1102,7 +1092,7 @@ and setup_terminal mi2 target : unit Lwt.t =
                 "--command";
                 sleep_cmd;
               |] )
-        | Bool true | String ("xterm" | "external" | _) | _ ->
+        | External | Xterm ->
             ( "xterm",
               [|
                 "-title";
@@ -1114,6 +1104,7 @@ and setup_terminal mi2 target : unit Lwt.t =
                 "-e";
                 sleep_cmd ^ ";";
               |] )
+        | No_terminal -> assert false (* handled above *)
       in
       (* FIXME: ignore stdio *)
       let _process = Lwt_process.open_process (cmd, args) in
