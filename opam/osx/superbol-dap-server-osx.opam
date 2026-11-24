@@ -53,11 +53,11 @@ depends: [
   "dune" {>= "3.17.0"}
   "yojson-osx" {>= "2.2"}
   "superbol-gdb-adapter-osx" {= version}
+  "ocplib_stuff-osx" {>= "0.4.0" & < "1.0.0"}
   "lwt-osx" {>= "5" & < "5.9"}
   "logs-osx" {}
   "fmt-osx" {>= "0.11.0"}
   "dap-osx" {>= "1.1.0"}
-  "cmdliner-osx" {>= "1.3.0" & < "2"}
   "angstrom-osx" {>= "0.16.1"}
   "ppx_deriving_yojson" {}
   "ppx_deriving" {}

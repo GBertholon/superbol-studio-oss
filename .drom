@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-d96bd93d0feb56393070acd3bd94bd6e:.
+cc734639cdeab38965a6ef8f994625f4:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -16,8 +16,6 @@ d96bd93d0feb56393070acd3bd94bd6e:.
 # begin context for .gitignore
 # file .gitignore
 d3e538410fed8c8dfe5fa921e0fec800:.gitignore
-6a98da85cc84b51dea968d26e637ce2e:.gitignore
-1d3d36a961aeb0324ca39632d1310857:.gitignore
 # end context for .gitignore
 
 # begin context for Makefile
@@ -59,7 +57,7 @@ ac156313d636d065df232dfcdd2572e4:drom.toml
 
 # begin context for dune-project
 # file dune-project
-0935fab00e667a70b06506ec4116675a:dune-project
+58ce73b34f2771fb41ee3d7ebd41b643:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -270,6 +268,7 @@ ba83ed3451190b6eaa40d0d410fab5bd:opam/sql_ast.opam
 # begin context for opam/superbol-dap-server.opam
 # file opam/superbol-dap-server.opam
 c87ead4ffd8cf072852721a8e6f9c165:opam/superbol-dap-server.opam
+881ab824ce57c13d328ac52a0ed7e5f3:opam/superbol-dap-server.opam
 # end context for opam/superbol-dap-server.opam
 
 # begin context for opam/superbol-free.opam
@@ -280,6 +279,7 @@ c8d31a4c2cbc76643a0c577ebd9d47b0:opam/superbol-free.opam
 # begin context for opam/superbol-gdb-adapter.opam
 # file opam/superbol-gdb-adapter.opam
 a6bd688368843166e4c28f6e53383376:opam/superbol-gdb-adapter.opam
+e0d8d1923deeb2a36fb012da1eac650f:opam/superbol-gdb-adapter.opam
 # end context for opam/superbol-gdb-adapter.opam
 
 # begin context for opam/superbol-studio-oss.opam
@@ -305,6 +305,8 @@ df084de80dfb026387e5fbcd01def787:opam/superbol-vscode-lib.opam
 # begin context for opam/superbol_free_lib.opam
 # file opam/superbol_free_lib.opam
 b3155ae7748da36db4feafda5395caa4:opam/superbol_free_lib.opam
+4dd193b595e5b3337bf4659a91134b37:opam/superbol_free_lib.opam
+06bdb3f810ebe399533a7bcd460d1dd8:opam/superbol_free_lib.opam
 # end context for opam/superbol_free_lib.opam
 
 # begin context for opam/superbol_platform.opam
@@ -599,13 +601,13 @@ a18438bf6e347bb93779045b0a7006d1:src/autofonce/ez_win32/version.mlt
 
 # begin context for src/dap/superbol-dap-server/dune
 # file src/dap/superbol-dap-server/dune
-b53e4bb12be4ed42eb537c3aaefd4f70:src/dap/superbol-dap-server/dune
+7537a1c461ea92c3e0f47f83ffd0a21c:src/dap/superbol-dap-server/dune
 # end context for src/dap/superbol-dap-server/dune
 
-# begin context for src/dap/superbol-dap-server/linking_flags.sh
-# file src/dap/superbol-dap-server/linking_flags.sh
-9fdfca3cc53df639758ff04fe09d3243:src/dap/superbol-dap-server/linking_flags.sh
-# end context for src/dap/superbol-dap-server/linking_flags.sh
+# begin context for src/dap/superbol-dap-server/index.mld
+# file src/dap/superbol-dap-server/index.mld
+9cd98e950638cbd3a7ecd6082ff67bb7:src/dap/superbol-dap-server/index.mld
+# end context for src/dap/superbol-dap-server/index.mld
 
 # begin context for src/dap/superbol-dap-server/version.mlt
 # file src/dap/superbol-dap-server/version.mlt
@@ -614,7 +616,7 @@ a18438bf6e347bb93779045b0a7006d1:src/dap/superbol-dap-server/version.mlt
 
 # begin context for src/dap/superbol-gdb-adapter/dune
 # file src/dap/superbol-gdb-adapter/dune
-a4ce0bbf90c5b333d64284b7bf1c21b5:src/dap/superbol-gdb-adapter/dune
+163f2457a21e54f7d0743cf626363098:src/dap/superbol-gdb-adapter/dune
 # end context for src/dap/superbol-gdb-adapter/dune
 
 # begin context for src/dap/superbol-gdb-adapter/index.mld
@@ -989,7 +991,7 @@ a18438bf6e347bb93779045b0a7006d1:src/lsp/superbol_cache/version.mlt
 
 # begin context for src/lsp/superbol_free_lib/dune
 # file src/lsp/superbol_free_lib/dune
-d515847a5c631a5f48610341bf5f5a32:src/lsp/superbol_free_lib/dune
+cf391c2c7e9d3bd9c3c5f3fd712630f8:src/lsp/superbol_free_lib/dune
 # end context for src/lsp/superbol_free_lib/dune
 
 # begin context for src/lsp/superbol_free_lib/package.toml
@@ -1234,7 +1236,7 @@ a18438bf6e347bb93779045b0a7006d1:src/vendor/vscode-ocaml-platform/src-bindings/v
 
 # begin context for src/vscode/superbol-vscode-lib/dune
 # file src/vscode/superbol-vscode-lib/dune
-2b3e504969f971e5138555ccc9f6a649:src/vscode/superbol-vscode-lib/dune
+ad9825229f0656b101be40a580aa1577:src/vscode/superbol-vscode-lib/dune
 # end context for src/vscode/superbol-vscode-lib/dune
 
 # begin context for src/vscode/superbol-vscode-lib/package.toml
@@ -1272,11 +1274,6 @@ a18438bf6e347bb93779045b0a7006d1:src/vscode/superbol-vscode-oss/version.mlt
 7a660cd154ab627381fb7d8d78c4f6b4:src/vscode/vscode-debugadapter/dune
 # end context for src/vscode/vscode-debugadapter/dune
 
-# begin context for src/vscode/vscode-debugadapter/package.toml
-# file src/vscode/vscode-debugadapter/package.toml
-b7c933f216bc1317b5b498b209a38d58:src/vscode/vscode-debugadapter/package.toml
-# end context for src/vscode/vscode-debugadapter/package.toml
-
 # begin context for src/vscode/vscode-debugadapter/version.mlt
 # file src/vscode/vscode-debugadapter/version.mlt
 a18438bf6e347bb93779045b0a7006d1:src/vscode/vscode-debugadapter/version.mlt
@@ -1286,11 +1283,6 @@ a18438bf6e347bb93779045b0a7006d1:src/vscode/vscode-debugadapter/version.mlt
 # file src/vscode/vscode-debugprotocol/dune
 35adced8214d24af89d82ea73f050d33:src/vscode/vscode-debugprotocol/dune
 # end context for src/vscode/vscode-debugprotocol/dune
-
-# begin context for src/vscode/vscode-debugprotocol/package.toml
-# file src/vscode/vscode-debugprotocol/package.toml
-5bd6ccf497efab5bd5fbfaacedbaace1:src/vscode/vscode-debugprotocol/package.toml
-# end context for src/vscode/vscode-debugprotocol/package.toml
 
 # begin context for src/vscode/vscode-debugprotocol/version.mlt
 # file src/vscode/vscode-debugprotocol/version.mlt

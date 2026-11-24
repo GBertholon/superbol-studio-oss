@@ -12,6 +12,7 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open EzCompat
 open Types
 
 type line = {
@@ -28,26 +29,26 @@ type line = {
 type t = {
   cwd : string;
   source_dirs : string list;
-  c_to_cob : line Int_map.t Str_map.t;
-  cob_to_c : line Int_map.t Str_map.t;
-  vars_by_cobol : Debugger_variable.t Str_map.t;
-  vars_by_c : Debugger_variable.t Str_map.t;
-  attributes : Attribute.t Str_map.t;
-  data_storages : Debugger_variable.t Str_map.t;
-  loaded_libs : Str_set.t;
+  c_to_cob : line IntMap.t StringMap.t;
+  cob_to_c : line IntMap.t StringMap.t;
+  vars_by_cobol : Debugger_variable.t StringMap.t;
+  vars_by_c : Debugger_variable.t StringMap.t;
+  attributes : Attribute.t StringMap.t;
+  data_storages : Debugger_variable.t StringMap.t;
+  loaded_libs : StringSet.t;
 }
 
 let empty =
   {
     cwd = "";
     source_dirs = [];
-    c_to_cob = Str_map.empty;
-    cob_to_c = Str_map.empty;
-    vars_by_cobol = Str_map.empty;
-    vars_by_c = Str_map.empty;
-    attributes = Str_map.empty;
-    data_storages = Str_map.empty;
-    loaded_libs = Str_set.empty;
+    c_to_cob = StringMap.empty;
+    cob_to_c = StringMap.empty;
+    vars_by_cobol = StringMap.empty;
+    vars_by_c = StringMap.empty;
+    attributes = StringMap.empty;
+    data_storages = StringMap.empty;
+    loaded_libs = StringSet.empty;
   }
 
 let global_namespace = "<global>"
@@ -55,12 +56,12 @@ let scope a b = a ^ "." ^ b (* for namespaces, attributes and COBOL idents *)
 let c_scope a b = a ^ "::" ^ b (* for C variables *)
 
 let add_line_aux map key_file key_line line =
-  Str_map.update key_file
+  StringMap.update key_file
     (function
-      | None -> Some (Int_map.singleton key_line line)
+      | None -> Some (IntMap.singleton key_line line)
       | Some imap ->
           Some
-            (Int_map.update key_line
+            (IntMap.update key_line
                (function
                  | None -> Some line
                  | Some l -> Some (if l = line then l else line))
@@ -75,10 +76,10 @@ let add_line sm line =
   }
 
 let filter_lines_aux map f =
-  Str_map.filter_map
+  StringMap.filter_map
     (fun _key_file imap ->
-       let imap' = Int_map.filter (fun _key_line line -> f line) imap in
-       if Int_map.is_empty imap' then None else Some imap')
+       let imap' = IntMap.filter (fun _key_line line -> f line) imap in
+       if IntMap.is_empty imap' then None else Some imap')
     map
 
 let filter_lines sm f =
@@ -176,18 +177,18 @@ and lookup_source_file sm file =
     sm.source_dirs
 
 and add_lib sm lib_file =
-  if Str_set.mem lib_file sm.loaded_libs then (sm, false)
+  if StringSet.mem lib_file sm.loaded_libs then (sm, false)
   else
-    let sm = { sm with loaded_libs = Str_set.add lib_file sm.loaded_libs } in
+    let sm = { sm with loaded_libs = StringSet.add lib_file sm.loaded_libs } in
     let c_file_opt = lookup_source_file sm (get_c_file lib_file) in
     match c_file_opt with
     | Some c_file -> (register sm c_file, true)
     | None -> (sm, false)
 
 and rem_lib sm lib_file =
-  if not (Str_set.mem lib_file sm.loaded_libs) then (sm, false)
+  if not (StringSet.mem lib_file sm.loaded_libs) then (sm, false)
   else
-    let sm = { sm with loaded_libs = Str_set.remove lib_file sm.loaded_libs } in
+    let sm = { sm with loaded_libs = StringSet.remove lib_file sm.loaded_libs } in
     let c_file_opt = lookup_source_file sm (get_c_file lib_file) in
     match c_file_opt with
     | Some c_file -> (unregister sm c_file, true)
@@ -323,7 +324,7 @@ and parse sm c_file =
                    (Util.group_int line 5)
                in
                let attributes =
-                 Str_map.add (scope cleaned_file attr_name) attribute sm.attributes
+                 StringMap.add (scope cleaned_file attr_name) attribute sm.attributes
                in
                ({ sm with attributes }, gacc, lacc)
                (* Handle data_storage (.c.l.h (local), .c.h (global)) *)
@@ -352,13 +353,13 @@ and parse sm c_file =
                    attribute size
                in
                let data_storages =
-                 Str_map.add (scope namespace c_name) data_storage sm.data_storages
+                 StringMap.add (scope namespace c_name) data_storage sm.data_storages
                in
                let vars_by_c =
-                 Str_map.add (scope namespace c_name) data_storage sm.vars_by_c
+                 StringMap.add (scope namespace c_name) data_storage sm.vars_by_c
                in
                let vars_by_cobol =
-                 Str_map.add
+                 StringMap.add
                    (scope namespace full_cob_name)
                    data_storage sm.vars_by_cobol
                in
@@ -383,7 +384,7 @@ and parse sm c_file =
                      c_scope ("'" ^ c_file ^ "'") c_record )
                in
                let attribute =
-                 Str_map.find_opt (scope cleaned_file attr_name) sm.attributes
+                 StringMap.find_opt (scope cleaned_file attr_name) sm.attributes
                  |> Option.value
                    ~default:(Attribute.create attr_name (TypeInt 1) 0 0 0)
                in
@@ -392,7 +393,7 @@ and parse sm c_file =
                    attribute size
                in
                let data_storage_opt =
-                 Str_map.find_opt (scope namespace c_record) sm.data_storages
+                 StringMap.find_opt (scope namespace c_record) sm.data_storages
                in
                let storage_key =
                  match data_storage_opt with
@@ -407,10 +408,10 @@ and parse sm c_file =
                      scope namespace full_cob_name
                in
                let vars_by_c =
-                 Str_map.add (scope namespace c_name) field sm.vars_by_c
+                 StringMap.add (scope namespace c_name) field sm.vars_by_c
                in
                let vars_by_cobol =
-                 Str_map.add (scope storage_key cob_name_upper) field sm.vars_by_cobol
+                 StringMap.add (scope storage_key cob_name_upper) field sm.vars_by_cobol
                in
                ({ sm with vars_by_c; vars_by_cobol }, gacc, lacc)
              else (sm, gacc, lacc)
@@ -429,7 +430,7 @@ and parse sm c_file =
    - progN_.b_N
    - progN_.f_N *)
 let find_local_by_c sm fun_name c_name =
-  Str_map.find_opt (scope fun_name c_name) sm.vars_by_c
+  StringMap.find_opt (scope fun_name c_name) sm.vars_by_c
 
 (* Find a global variable by its C name, of the form:
    - <global>.'/path/to/prog.c.h'::b_N
@@ -442,7 +443,7 @@ let find_global_by_c sm ?c_file c_name =
         let c_file = normalize_existing_filename c_file in
         c_scope ("'" ^ c_file ^ "'") c_name
   in
-  Str_map.find_opt (scope global_namespace c_name_full) sm.vars_by_c
+  StringMap.find_opt (scope global_namespace c_name_full) sm.vars_by_c
 
 (* Find a local variable by its COBOL name, of the form:
    - progN_.COBNAME
@@ -450,10 +451,10 @@ let find_global_by_c sm ?c_file c_name =
 let find_local_by_cobol sm fun_name cob_name =
   let prefix = fun_name ^ "." in
   let suffix = "." ^ String.uppercase_ascii cob_name in
-  Str_map.filter
+  StringMap.filter
     (fun k _v -> String.starts_with ~prefix k && String.ends_with ~suffix k)
     sm.vars_by_cobol
-  |> Str_map.choose_opt |> Option.map snd
+  |> StringMap.choose_opt |> Option.map snd
 
 (* Find a global variable by its COBOL name, of the form:
    - <global>.'/path/to/prog.c.h'.COBNAME
@@ -467,22 +468,22 @@ let find_global_by_cobol sm ?c_file cob_name =
         scope global_namespace ("'" ^ c_file ^ "'") ^ "."
   in
   let suffix = "." ^ String.uppercase_ascii cob_name in
-  Str_map.filter
+  StringMap.filter
     (fun k _v -> String.starts_with ~prefix k && String.ends_with ~suffix k)
     sm.vars_by_cobol
-  |> Str_map.choose_opt |> Option.map snd
+  |> StringMap.choose_opt |> Option.map snd
 
 let has_line_cobol sm c_file c_line =
   let c_file = normalize_existing_filename c_file in
   let c_file = if Filename.is_relative c_file then sm.cwd // c_file else c_file in
-  Str_map.exists
-    (fun c_file' imap -> c_file = c_file' && Int_map.mem c_line imap)
+  StringMap.exists
+    (fun c_file' imap -> c_file = c_file' && IntMap.mem c_line imap)
     sm.c_to_cob
 
 let get_line_cobol sm c_file c_line =
   let c_file = normalize_existing_filename c_file in
-  Option.bind (Str_map.find_opt c_file sm.c_to_cob) (fun imap ->
-      Int_map.find_opt c_line imap)
+  Option.bind (StringMap.find_opt c_file sm.c_to_cob) (fun imap ->
+      IntMap.find_opt c_line imap)
 
 let has_line_subroutine sm c_file c_line =
   let c_file = normalize_existing_filename c_file in
@@ -490,48 +491,48 @@ let has_line_subroutine sm c_file c_line =
   |> Option.fold ~none:(-1) ~some:(fun l -> l.end_perform_line)
 
 (* let has_line_c sm cob_file cob_line = *)
-(*   Str_map.exists (fun cob_file' imap -> *)
-(*       cob_file = cob_file' && Int_map.mem cob_line imap *)
+(*   StringMap.exists (fun cob_file' imap -> *)
+(*       cob_file = cob_file' && IntMap.mem cob_line imap *)
 (*     ) sm.cob_to_c *)
 
 let get_line_c sm cob_file cob_line =
   let cob_file = normalize_existing_filename cob_file in
-  Option.bind (Str_map.find_opt cob_file sm.cob_to_c) (fun imap ->
-      Int_map.find_opt cob_line imap)
+  Option.bind (StringMap.find_opt cob_file sm.cob_to_c) (fun imap ->
+      IntMap.find_opt cob_line imap)
 
 let print fmt sm =
-  Str_map.iter
+  StringMap.iter
     (fun file imap ->
        Format.fprintf fmt "File: %s\n" file;
-       Int_map.iter
+       IntMap.iter
          (fun line (tline : line) ->
             Format.fprintf fmt "Line %d -> %s:%d (%s, %d)\n" line tline.cob_file
               tline.cob_line tline.fun_name tline.end_perform_line)
          imap)
     sm.c_to_cob;
 
-  Str_map.iter
+  StringMap.iter
     (fun file imap ->
        Format.fprintf fmt "File: %s\n" file;
-       Int_map.iter
+       IntMap.iter
          (fun line (tline : line) ->
             Format.fprintf fmt "Line %d -> %s:%d (%s, %d)\n" line tline.c_file
               tline.c_line tline.fun_name tline.end_perform_line)
          imap)
     sm.cob_to_c;
 
-  Str_map.iter
+  StringMap.iter
     (fun an (a : Attribute.t) -> Format.fprintf fmt "Attr %s = %s\n" an a.c_name)
     sm.attributes;
 
-  Str_map.iter
+  StringMap.iter
     (fun cn (v : Debugger_variable.t) ->
        Format.fprintf fmt "C Var %s = %s %s %s / %s\n" cn v.c_name v.cob_name
          v.fun_name
          (Variable_type.to_string v.attribute.type_))
     sm.vars_by_c;
 
-  Str_map.iter
+  StringMap.iter
     (fun cn (v : Debugger_variable.t) ->
        Format.fprintf fmt "COB Var %s = %s %s %s / %s\n" cn v.c_name v.cob_name
          v.fun_name

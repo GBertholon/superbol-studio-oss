@@ -5,7 +5,7 @@
   (public_name superbol-gdb-adapter)
   (wrapped true)
   ; use field 'dune-libraries' to add libraries without opam deps
-  (libraries lwt lwt.unix logs logs.lwt logs.fmt dap.types str)
+  (libraries ocplib_stuff lwt lwt.unix logs logs.lwt logs.fmt dap.types str)
   ; use field 'dune-flags' to set this value
   (flags (:standard))
   ; use field 'dune-stanzas' to add more stanzas here
