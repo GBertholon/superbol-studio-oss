@@ -29,7 +29,7 @@ let launch_json configs = Printf.sprintf {|{ "version": "0.2.0", "configurations
 let snippet = {|{ "name": "SuperBOL: debug (launch)", "type": "superbol-gdb",
                  "request": "launch", "preLaunchTask": "SuperBOL: build module (debug)",
                  "useCobcrun": true, "target": "${file}", "arguments": "",
-                 "cwd": "${workspaceFolder}", "gdbtty": true }|}
+                 "cwd": "${workspaceFolder}", "terminal": true }|}
 
 let minimal = {|{ "name": "minimal", "type": "superbol-gdb", "request": "launch" }|}
 

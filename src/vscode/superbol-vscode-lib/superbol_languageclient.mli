@@ -14,7 +14,7 @@
 
 val server_options
   : context: Vscode.ExtensionContext.t
-  -> server_prefix: string
+  -> superbol_exe_prefix: string
   -> Vscode_languageclient.ServerOptions.t
 
 (** How to run CLI commands of the language server executable, so that they
@@ -29,7 +29,7 @@ type cli_invocation =
 
 val cli_invocation
   : context: Vscode.ExtensionContext.t
-  -> server_prefix: string
+  -> superbol_exe_prefix: string
   -> cli_invocation
 
 val client_options

@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-cc734639cdeab38965a6ef8f994625f4:.
+6bc5ca888bd8698d0934762c1c85a0a6:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -16,11 +16,12 @@ cc734639cdeab38965a6ef8f994625f4:.
 # begin context for .gitignore
 # file .gitignore
 d3e538410fed8c8dfe5fa921e0fec800:.gitignore
+3cfc627f71255a1dd6bd60e24ddf05a7:.gitignore
 # end context for .gitignore
 
 # begin context for Makefile
 # file Makefile
-5cd5675ab19834f0bf10a6ea59f2d329:Makefile
+2fdea6a75f5de11a68823aab642183a0:Makefile
 # end context for Makefile
 
 # begin context for docs/README.txt
@@ -57,7 +58,7 @@ ac156313d636d065df232dfcdd2572e4:drom.toml
 
 # begin context for dune-project
 # file dune-project
-58ce73b34f2771fb41ee3d7ebd41b643:dune-project
+5ebfcb4a5f7dc8343dc7074faef62eae:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -1236,7 +1237,7 @@ a18438bf6e347bb93779045b0a7006d1:src/vendor/vscode-ocaml-platform/src-bindings/v
 
 # begin context for src/vscode/superbol-vscode-lib/dune
 # file src/vscode/superbol-vscode-lib/dune
-ad9825229f0656b101be40a580aa1577:src/vscode/superbol-vscode-lib/dune
+3012cc32ce3e5ed9d8dfb3faf9d01798:src/vscode/superbol-vscode-lib/dune
 # end context for src/vscode/superbol-vscode-lib/dune
 
 # begin context for src/vscode/superbol-vscode-lib/package.toml
@@ -1268,16 +1269,6 @@ e658100b6bc155d41db60e77abe4fd1b:src/vscode/superbol-vscode-oss/dune
 # file src/vscode/superbol-vscode-oss/version.mlt
 a18438bf6e347bb93779045b0a7006d1:src/vscode/superbol-vscode-oss/version.mlt
 # end context for src/vscode/superbol-vscode-oss/version.mlt
-
-# begin context for src/vscode/vscode-debugadapter/dune
-# file src/vscode/vscode-debugadapter/dune
-7a660cd154ab627381fb7d8d78c4f6b4:src/vscode/vscode-debugadapter/dune
-# end context for src/vscode/vscode-debugadapter/dune
-
-# begin context for src/vscode/vscode-debugadapter/version.mlt
-# file src/vscode/vscode-debugadapter/version.mlt
-a18438bf6e347bb93779045b0a7006d1:src/vscode/vscode-debugadapter/version.mlt
-# end context for src/vscode/vscode-debugadapter/version.mlt
 
 # begin context for src/vscode/vscode-debugprotocol/dune
 # file src/vscode/vscode-debugprotocol/dune

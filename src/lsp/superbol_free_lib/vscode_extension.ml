@@ -64,12 +64,6 @@ let package =
       "make deploy-ovsx";
     ]
     ~dependencies: [
-      "@vscode/debugadapter", "^1.61.0";
-      "@vscode/debugprotocol", "^1.61.0";
-
-      (* for the debug extension: *)
-      "n-readlines", "^1.0.0";
-
       "vscode-languageclient", "8.0.2";
     ]
     ~devDependencies: [
@@ -79,9 +73,6 @@ let package =
       "@vscode/vsce", "^2.15.0";
       "esbuild", "^0.15.16";
       "ovsx", "^1.0.2";
-
-      (* for the debug extension: *)
-      "typescript", "^5.1.6";
     ]
 
 (* Case-insensitive glob patterns for each extension of COBOL files *)
@@ -136,8 +127,6 @@ let debuggers =
     Manifest.debugger "superbol-gdb"
       ~label: "SuperBOL Debugger for GnuCOBOL"
       ~languages: ["cobol"; "COBOL"]
-      ~program: "./_dist/superbol-vscode-gdb.js"
-      ~runtime: "node"
       ~configurationAttributes:
         (Manifest.any {| {
                 "launch": {
@@ -178,17 +167,16 @@ let debuggers =
                                         "description": "Debug interactions with gdb",
                                         "default": false
                                 },
-                                "gdbtty": {
+                                "terminal": {
                                         "type": [
                                                 "boolean",
                                                 "string"
                                         ],
-                                        "description": "Enable external display for debug",
+                                        "description": "Terminal to run the debuggee program in: none (false), the default one (true, or \"external\"), or a given one",
                                         "default": false,
                                         "enum": [
                                                 true,
                                                 false,
-                                                "vscode",
                                                 "xterm",
                                                 "gnome-terminal",
                                                 "xfce4-terminal",
@@ -287,7 +275,7 @@ let debuggers =
                                         "target": "$${_:{file}}",
                                         "arguments": "",
                                         "cwd": "$${_:{workspaceFolder}}",
-                                        "gdbtty": true
+                                        "terminal": true
                                 }
                         } |};
         Manifest.any {| {

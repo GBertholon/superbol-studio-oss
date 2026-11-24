@@ -23,7 +23,7 @@ open Types
     addition to the built-in ones (see {!Lm_tools.register}). *)
 val activate
   : ?additional_lm_tools: Superbol_lm_tools.tool list
-  -> lsp_server_prefix:string
+  -> superbol_exe_prefix:string
   -> Vscode.ExtensionContext.t
   -> superbol_instance Promise.t
 val deactivate
