@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-c9a07a5ecb4351127052a535fcec4c6a:.
+a6952f905b7e91befea1b43446de29fc:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -15,12 +15,12 @@ c45749b93d3b3ea32e8b56a62ad2bf92:.github/workflows/workflow.yml
 
 # begin context for .gitignore
 # file .gitignore
-6a98da85cc84b51dea968d26e637ce2e:.gitignore
+3cfc627f71255a1dd6bd60e24ddf05a7:.gitignore
 # end context for .gitignore
 
 # begin context for Makefile
 # file Makefile
-0b77b3853cc76eacaa8e275e14a62a93:Makefile
+7647a37d5c19b68e4c3d780a2ff77f51:Makefile
 # end context for Makefile
 
 # begin context for docs/README.txt
@@ -57,7 +57,7 @@ ac156313d636d065df232dfcdd2572e4:drom.toml
 
 # begin context for dune-project
 # file dune-project
-d48e5fe3c2be2f057b69c17b91a7b839:dune-project
+68f2ce511ce7ff2e44237952060c5194:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -272,7 +272,7 @@ a8d08bc44bcd6d1a6367409e9a149c8a:opam/superbol-studio-oss.opam
 
 # begin context for opam/superbol-vscode-lib.opam
 # file opam/superbol-vscode-lib.opam
-d8189e76d8327574545ff4dd6141e803:opam/superbol-vscode-lib.opam
+31b210fdd728d969e96d2cc5ea01efa4:opam/superbol-vscode-lib.opam
 # end context for opam/superbol-vscode-lib.opam
 
 # begin context for opam/superbol-vscode-oss.opam
@@ -315,11 +315,6 @@ b82463d9b8dc850f7cfaf52bb8c61d9e:opam/tramabol.opam
 # file opam/tramabol_lib.opam
 86498adf80363bbdbd51f60b66234d72:opam/tramabol_lib.opam
 # end context for opam/tramabol_lib.opam
-
-# begin context for opam/vscode-debugadapter.opam
-# file opam/vscode-debugadapter.opam
-3c3710a075c7856b6b04b2553f1ef27c:opam/vscode-debugadapter.opam
-# end context for opam/vscode-debugadapter.opam
 
 # begin context for opam/vscode-debugprotocol.opam
 # file opam/vscode-debugprotocol.opam
@@ -1198,7 +1193,7 @@ a18438bf6e347bb93779045b0a7006d1:src/vendor/vscode-ocaml-platform/src-bindings/v
 
 # begin context for src/vscode/superbol-vscode-lib/dune
 # file src/vscode/superbol-vscode-lib/dune
-ad9825229f0656b101be40a580aa1577:src/vscode/superbol-vscode-lib/dune
+3012cc32ce3e5ed9d8dfb3faf9d01798:src/vscode/superbol-vscode-lib/dune
 # end context for src/vscode/superbol-vscode-lib/dune
 
 # begin context for src/vscode/superbol-vscode-lib/package.toml
@@ -1230,16 +1225,6 @@ e658100b6bc155d41db60e77abe4fd1b:src/vscode/superbol-vscode-oss/dune
 # file src/vscode/superbol-vscode-oss/version.mlt
 a18438bf6e347bb93779045b0a7006d1:src/vscode/superbol-vscode-oss/version.mlt
 # end context for src/vscode/superbol-vscode-oss/version.mlt
-
-# begin context for src/vscode/vscode-debugadapter/dune
-# file src/vscode/vscode-debugadapter/dune
-7a660cd154ab627381fb7d8d78c4f6b4:src/vscode/vscode-debugadapter/dune
-# end context for src/vscode/vscode-debugadapter/dune
-
-# begin context for src/vscode/vscode-debugadapter/version.mlt
-# file src/vscode/vscode-debugadapter/version.mlt
-a18438bf6e347bb93779045b0a7006d1:src/vscode/vscode-debugadapter/version.mlt
-# end context for src/vscode/vscode-debugadapter/version.mlt
 
 # begin context for src/vscode/vscode-debugprotocol/dune
 # file src/vscode/vscode-debugprotocol/dune

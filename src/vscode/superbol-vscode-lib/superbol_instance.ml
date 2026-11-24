@@ -21,7 +21,7 @@ open Promise.Syntax
 
 type t = {
   context: Vscode.ExtensionContext.t;
-  lsp_server_prefix: string;
+  superbol_exe_prefix: string;
   mutable language_client: LanguageClient.t option;
   mutable start_hooks: (LanguageClient.t -> unit) list;
 }
@@ -31,8 +31,8 @@ let id = "superbol-lsp"
 
 let name = "SuperBOL Language Server"
 
-let make ~lsp_server_prefix ~context = {
-  lsp_server_prefix;
+let make ~superbol_exe_prefix ~context = {
+  superbol_exe_prefix;
   context;
   language_client = None;
   start_hooks = [];
@@ -42,8 +42,8 @@ let client { language_client; _ } = language_client
 
 let context { context; _ } = context
 
-let cli_invocation { context; lsp_server_prefix = server_prefix; _ } =
-  Superbol_languageclient.cli_invocation ~context ~server_prefix
+let cli_invocation { context; superbol_exe_prefix; _ } =
+  Superbol_languageclient.cli_invocation ~context ~superbol_exe_prefix
 
 let on_language_server_start t hook =
   t.start_hooks <- t.start_hooks @ [hook]
@@ -62,13 +62,13 @@ let stop_language_server t =
       else
         Promise.return ()
 
-let start_language_server ({ lsp_server_prefix = server_prefix; context; _ } as t) =
+let start_language_server ({ superbol_exe_prefix; context; _ } as t) =
   let open Promise.Syntax in
   let* () = stop_language_server t in
   let client =
     LanguageClient.make () ~id ~name
       ~serverOptions:(Superbol_languageclient.server_options
-                        ~server_prefix ~context)
+                        ~superbol_exe_prefix ~context)
       ~clientOptions:(Superbol_languageclient.client_options ())
   in
   let+ () = LanguageClient.start client in

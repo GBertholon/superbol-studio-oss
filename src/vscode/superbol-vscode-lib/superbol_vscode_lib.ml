@@ -23,8 +23,8 @@ end
 
 let current_instance = ref None
 
-let activate ~lsp_server_prefix (extension: Vscode.ExtensionContext.t) =
-  let instance = Superbol_instance.make ~lsp_server_prefix ~context:extension in
+let activate ~superbol_exe_prefix (extension: Vscode.ExtensionContext.t) =
+  let instance = Superbol_instance.make ~superbol_exe_prefix ~context:extension in
   current_instance := Some instance;
 
   Superbol_instance.subscribe_disposable instance @@
@@ -32,6 +32,7 @@ let activate ~lsp_server_prefix (extension: Vscode.ExtensionContext.t) =
     ~type_:Superbol_tasks.type_
     ~provider:(Superbol_tasks.provider instance);
   Superbol_instance.start_autorestarter instance;
+  Superbol_debugger.register ~superbol_exe_prefix extension;
 
   Superbol_commands.register_all extension instance;
   Superbol_cache_status.start instance

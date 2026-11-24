@@ -14,14 +14,14 @@
 
 module LSP = Vscode_languageclient
 
-let find_superbol ~server_prefix ~root_uri =
+let find_superbol ~superbol_exe_prefix ~root_uri =
   try
-    Superbol_extension.find_executable ~prog_prefix:server_prefix
+    Superbol_extension.find_executable ~prog_prefix:superbol_exe_prefix
       (Vscode.Uri.joinPath root_uri ~pathSegments:["_dist"])
   with Not_found ->
     (* If there is no bundled executable for the current platform, fall back to
        looking for the server binary in the PATH *)
-    `exe, server_prefix
+    `exe, superbol_exe_prefix
 
 (* What the server and the CLI commands that share its caches run with. *)
 type superbol_command =
@@ -32,7 +32,7 @@ type superbol_command =
     storage_args: string list;
   }
 
-let superbol_command ~server_prefix ~context =
+let superbol_command ~superbol_exe_prefix ~context =
   let root_uri = Vscode.ExtensionContext.extensionUri context
   and storage_uri =
     (* Use the global state URI as the server stores caches on a per-project
@@ -42,7 +42,7 @@ let superbol_command ~server_prefix ~context =
     then Some (Vscode.ExtensionContext.globalStorageUri context)
     else None
   in
-  let kind, command = find_superbol ~server_prefix ~root_uri
+  let kind, command = find_superbol ~superbol_exe_prefix ~root_uri
   and fallback_config_dir =
     Vscode.Uri.fsPath @@
     Vscode.Uri.joinPath root_uri ~pathSegments:["gnucobol-config"]
@@ -82,9 +82,9 @@ let cache_pruning_args () =
   in
   size_limit @ max_age
 
-let server_options ~context ~server_prefix =
+let server_options ~context ~superbol_exe_prefix =
   let { kind; command; env; storage_args } =
-    superbol_command ~server_prefix ~context
+    superbol_command ~superbol_exe_prefix ~context
   in
   let args =
     let force_diagnostics = Superbol_config.bool "forceSyntaxDiagnostics" in
@@ -112,9 +112,9 @@ type cli_invocation =
 
 (* A bundled node module is run with the node runtime that runs VS Code
    itself, as the language client does when it forks the server. *)
-let cli_invocation ~context ~server_prefix =
+let cli_invocation ~context ~superbol_exe_prefix =
   let { kind; command; env; storage_args } =
-    superbol_command ~server_prefix ~context
+    superbol_command ~superbol_exe_prefix ~context
   in
   match kind with
   | `exe ->

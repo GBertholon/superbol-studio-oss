@@ -303,10 +303,6 @@ dir = "src/vscode/vscode-json"
 # edit 'src/vscode/vscode-json/package.toml' for package-specific options
 
 [[package]]
-dir = "src/vscode/vscode-debugadapter"
-# edit 'src/vscode/vscode-debugadapter/package.toml' for package-specific options
-
-[[package]]
 dir = "src/vscode/vscode-debugprotocol"
 # edit 'src/vscode/vscode-debugprotocol/package.toml' for package-specific options
 

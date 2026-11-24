@@ -19,7 +19,7 @@ end
 open Types
 
 val activate
-  : lsp_server_prefix:string
+  : superbol_exe_prefix:string
   -> Vscode.ExtensionContext.t
   -> superbol_instance Promise.t
 val deactivate
