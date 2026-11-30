@@ -129,11 +129,20 @@ test-js:
 
 # Debugger integration tests, run within VS Code against the debug
 # bundle.  They need `cobc` and `cobcrun` in version 3.x, `gdb`, and a
-# display: use `xvfb-run -a make test-vscode-debug` on headless
-# machines.  Set `VSCODE_TEST_EXECUTABLE` to a VS Code executable, its
+# display. Set `VSCODE_TEST_EXECUTABLE` to a VS Code executable, its
 # command-line script (e.g. `/usr/bin/code`), or its installation
 # directory, to use it instead of downloading one.
-#
+
+# The tests run in a virtual display when `xvfb-run` is available.
+# This allows running the tests on headless machines.
+# On a personal computer, set `VSCODE_DEBUG_DISPLAY=` to see the VS Code 
+# window on screen.
+# `WAYLAND_DISPLAY` and `XDG_SESSION_TYPE` are removed, otherwise VS Code
+# opens its windows on the Wayland session (on its default display when
+# `WAYLAND_DISPLAY` is unset) rather than on the virtual X display.
+VSCODE_DEBUG_DISPLAY ?= $(if $(shell command -v xvfb-run),\
+  env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE xvfb-run -a)
+
 # Each suite that runs writes a transcript of its outcomes in
 # `VSCODE_DEBUG_TRANSCRIPTS`, which is then compared with the expected
 # one in `VSCODE_DEBUG_EXPECTED`.  The target fails if some expected
@@ -153,7 +162,7 @@ test-vscode-debug: build-debug
 	mkdir -p $(VSCODE_DEBUG_TRANSCRIPTS)
 	@status=0; \
 	SUPERBOL_TEST_TRANSCRIPTS=$(abspath $(VSCODE_DEBUG_TRANSCRIPTS)) \
-		node test/vscode_debugger/run.js || status=1; \
+		$(VSCODE_DEBUG_DISPLAY) node test/vscode_debugger/run.js || status=1; \
 	$(MAKE) --no-print-directory test-vscode-debug-diff || status=1; \
 	exit $$status
 
