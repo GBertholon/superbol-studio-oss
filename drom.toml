@@ -483,10 +483,14 @@ dir = "src/lsp/cobol_procedure"
 # edit 'src/lsp/cobol_procedure/package.toml' for package-specific options
 
 [[package]]
-dir = "src/dap/superbol-dap-server"
-# edit 'src/dap/superbol-dap-server/package.toml' for package-specific options
+dir = "src/dap/superbol_debug_server"
+# edit 'src/dap/superbol_debug_server/package.toml' for package-specific options
 
 [[package]]
-dir = "src/dap/superbol-gdb-adapter"
-# edit 'src/dap/superbol-gdb-adapter/package.toml' for package-specific options
+dir = "src/dap/cobol_debugger"
+# edit 'src/dap/cobol_debugger/package.toml' for package-specific options
+
+[[package]]
+dir = "src/dap/gdb_lwt"
+# edit 'src/dap/gdb_lwt/package.toml' for package-specific options
 

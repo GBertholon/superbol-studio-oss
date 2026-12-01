@@ -70,6 +70,6 @@ depends: [
   "dune" {>= "3.17.0" & < "3.19.0"}
 ]
 depopts: [
-  "superbol-dap-server-windows" {= version}
+  "superbol_debug_server-windows" {= version}
 ]
 # Content of `opam-trailer` field:

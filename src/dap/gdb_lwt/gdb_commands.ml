@@ -1,0 +1,246 @@
+(**************************************************************************)
+(*                                                                        *)
+(*                        SuperBOL OSS Studio                             *)
+(*                                                                        *)
+(*                                                                        *)
+(*  Copyright (c) 2026 OCamlPro SAS                                       *)
+(*                                                                        *)
+(*  All rights reserved.                                                  *)
+(*  This source code is licensed under the MIT license found in the       *)
+(*  LICENSE.md file in the root directory of this source tree.            *)
+(*                                                                        *)
+(*                                                                        *)
+(**************************************************************************)
+
+open Types
+
+exception Error of string
+
+(* Quote [s] as a MI string *)
+let quote s =
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '"' -> Buffer.add_string b "\\\""
+      | '\n' -> Buffer.add_string b "\\n"
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b '"';
+  Buffer.contents b
+
+(* Raises [Error] unless the class of [reply] is [expect] *)
+let check_reply ~expect command (reply : Mi_record.result) =
+  if reply.class_ <> expect then
+    let msg =
+      match reply.class_ with
+      | Mi_record.Error -> Mi_record.(rfield reply "msg" |> Value.string)
+      | class_ -> "unexpected reply " ^ Mi_record.string_of_result_class class_
+    in
+    raise (Error (Printf.sprintf "%s (from %s)" msg command))
+
+(* [send_command gdb ~expect fmt ...] sends the GDB/MI command built from
+   [fmt], and returns the reply of GDB if is has the correct reply class
+   [expect], else rejects with [Error]. *)
+let send_command gdb ~expect fmt =
+  Printf.ksprintf
+    (fun command ->
+       let%lwt reply = Gdb_process.send_command gdb command in
+       check_reply ~expect command reply;
+       Lwt.return reply)
+    fmt
+
+(* Same as [send_command], but ignoring the command result *)
+let send_unit_command gdb ~expect fmt =
+  Printf.ksprintf
+    (fun command ->
+       let%lwt reply = Gdb_process.send_command gdb command in
+       check_reply ~expect command reply;
+       Lwt.return_unit)
+    fmt
+
+(* Settings *)
+
+let gdb_set gdb setting =
+  send_unit_command gdb ~expect:Done "gdb-set %s" setting
+
+let gdb_set_var gdb name value =
+  send_unit_command gdb ~expect:Done "gdb-set var %s=%s" name value
+
+let environment_cd gdb dir =
+  send_unit_command gdb ~expect:Done "environment-cd %s" (quote dir)
+
+(* Resets the source path of GDB to [dirs] *)
+let environment_directory_reset gdb dirs =
+  send_unit_command gdb ~expect:Done "environment-directory -r %s"
+    (String.concat " " (List.map quote dirs))
+
+let exec_arguments gdb args =
+  send_unit_command gdb ~expect:Done "exec-arguments %s" args
+
+let inferior_tty_set gdb tty =
+  send_unit_command gdb ~expect:Done "inferior-tty-set %s" (quote tty)
+
+let file_exec_and_symbols gdb file =
+  send_unit_command gdb ~expect:Done "file-exec-and-symbols %s" (quote file)
+
+let load_program gdb ~cwd ?(source_dirs = []) ?(env = []) ?inferior_tty
+    ?(new_console = false) ?args program =
+  let%lwt () = environment_cd gdb cwd in
+  let%lwt () = environment_directory_reset gdb source_dirs in
+  let%lwt () =
+    (* NOTE: there is no MI command for the environment of the program *)
+    Lwt_list.iter_s
+      (fun (name, value) -> gdb_set gdb ("environment " ^ name ^ "=" ^ value))
+      env
+  in
+  let%lwt () =
+    match args with
+    | Some args -> exec_arguments gdb args
+    | None -> Lwt.return_unit
+  in
+  let%lwt () = file_exec_and_symbols gdb program in
+  match inferior_tty, new_console with
+  | _, true -> gdb_set gdb "new-console on"
+  | Some tty, false -> inferior_tty_set gdb tty
+  | None, false ->
+      (* NOTE: the program must not write to the output of GDB *)
+      (* TODO: Win32 *)
+      inferior_tty_set gdb "/dev/null"
+
+let interpreter_exec_console gdb command =
+  send_unit_command gdb ~expect:Done "interpreter-exec console %s"
+    (quote command)
+
+(* Targets *)
+
+let target_attach gdb pid =
+  send_unit_command gdb ~expect:Done "target-attach %d" pid
+
+let target_select_remote gdb target =
+  send_unit_command gdb ~expect:Connected "target-select remote %s" target
+
+let target_detach gdb =
+  send_unit_command gdb ~expect:Done "target-detach"
+
+(* Execution *)
+
+let exec_run gdb = send_unit_command gdb ~expect:Running "exec-run"
+let exec_continue gdb = send_unit_command gdb ~expect:Running "exec-continue"
+let exec_next gdb = send_unit_command gdb ~expect:Running "exec-next"
+let exec_step gdb = send_unit_command gdb ~expect:Running "exec-step"
+let exec_finish gdb = send_unit_command gdb ~expect:Running "exec-finish"
+
+let exec_until gdb location =
+  send_unit_command gdb ~expect:Running "exec-until %s" (quote location)
+
+let exec_interrupt gdb = send_unit_command gdb ~expect:Done "exec-interrupt"
+
+(* Breakpoints *)
+
+let break_insert gdb ?(temporary = false) ?ignore_count ?condition
+    ?(pending = false) location =
+  let options =
+    (if temporary then [ "-t" ] else [])
+    @ (if pending then [ "-f" ] else [])
+    @ (match condition with Some c -> [ "-c"; quote c ] | None -> [])
+    @ (match ignore_count with Some n -> [ "-i"; string_of_int n ] | None -> [])
+  in
+  let%lwt (reply : Mi_record.result) =
+    send_command gdb ~expect:Done "break-insert %s"
+      (String.concat " " (options @ [ quote location ]))
+  in
+  Mi_record.(rfield reply "bkpt" |> Value.field "number" |> Value.int)
+  |> Lwt.return
+
+let break_delete gdb numbers =
+  match numbers with
+  | [] -> Lwt.return_unit
+  | _ ->
+      send_unit_command gdb ~expect:Done "break-delete %s"
+        (String.concat " " (List.map string_of_int numbers))
+
+(* Threads and stack *)
+
+let thread_info gdb =
+  let%lwt (reply : Mi_record.result) =
+    send_command gdb ~expect:Done "thread-info"
+  in
+  Mi_record.rfield reply "threads"
+  |> Mi_record.Value.map (fun thread ->
+      let open Mi_record.Value in
+      {
+        id = field "id" thread |> int;
+        target_id = field "target-id" thread |> int;
+        name = field "name" thread |> opt string;
+      })
+  |> Lwt.return
+
+let stack_list_frames gdb ?thread ?max_level () =
+  let thread =
+    match thread with Some t -> Printf.sprintf " --thread %d" t | None -> ""
+  in
+  let levels =
+    match max_level with Some l -> Printf.sprintf " 0 %d" l | None -> ""
+  in
+  let%lwt (reply : Mi_record.result) =
+    send_command gdb ~expect:Done "stack-list-frames%s%s" thread levels
+  in
+  Mi_record.rfield reply "stack"
+  |> Mi_record.Value.kv_filter_map (fun key frame ->
+      if key = "frame" then Some (Mi_record.frame_of_value frame) else None)
+  |> Lwt.return
+
+let stack_info_frame gdb =
+  let%lwt (reply : Mi_record.result) =
+    send_command gdb ~expect:Done "stack-info-frame"
+  in
+  Lwt.return Mi_record.(frame_of_value (rfield reply "frame"))
+
+let stack_list_variables gdb ~thread ~frame =
+  let%lwt (reply : Mi_record.result) =
+    send_command gdb ~expect:Done
+      "stack-list-variables --thread %d --frame %d --all-values" thread frame
+  in
+  Mi_record.rfield reply "variables"
+  |> Mi_record.Value.map (fun v ->
+      Mi_record.Value.(field "name" v |> string, field "value" v |> string))
+  |> Lwt.return
+
+(* Data and symbols *)
+
+let data_evaluate_expression gdb ?thread ?frame expression =
+  let thread =
+    match thread with Some t -> Printf.sprintf " --thread %d" t | None -> ""
+  in
+  let frame =
+    match frame with Some f -> Printf.sprintf " --frame %d" f | None -> ""
+  in
+  let%lwt (reply : Mi_record.result) =
+    send_command gdb ~expect:Done "data-evaluate-expression%s%s %s" thread frame
+      (quote expression)
+  in
+  Lwt.return Mi_record.(rfield reply "value" |> Value.string)
+
+let symbol_info_variables gdb ~name =
+  let%lwt (reply : Mi_record.result) =
+    send_command gdb ~expect:Done "symbol-info-variables --name %s" (quote name)
+  in
+  Mi_record.(rfield reply "symbols" |> Value.field "debug")
+  |> Mi_record.Value.map (fun file_symbols ->
+      let open Mi_record.Value in
+      let symbol s =
+        {
+          line = field "line" s |> int;
+          name = field "name" s |> string;
+          type_ = field "type" s |> string;
+          description = field "description" s |> string;
+        }
+      in
+      {
+        filename = field "filename" file_symbols |> string;
+        fullname = field "fullname" file_symbols |> string;
+        symbols = field "symbols" file_symbols |> map symbol;
+      })
+  |> Lwt.return

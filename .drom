@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-a6952f905b7e91befea1b43446de29fc:.
+133ea324f19ab023d430804c4d6c90b5:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -20,7 +20,7 @@ c45749b93d3b3ea32e8b56a62ad2bf92:.github/workflows/workflow.yml
 
 # begin context for Makefile
 # file Makefile
-7647a37d5c19b68e4c3d780a2ff77f51:Makefile
+6aaf9f0c17434126dd887280cd07673b:Makefile
 # end context for Makefile
 
 # begin context for docs/README.txt
@@ -57,7 +57,7 @@ ac156313d636d065df232dfcdd2572e4:drom.toml
 
 # begin context for dune-project
 # file dune-project
-68f2ce511ce7ff2e44237952060c5194:dune-project
+347f0f4654dbdc93a92afd7652976f4a:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -134,6 +134,11 @@ c59c8ed6da498370dd2ef523c8d7f7c7:opam/cobol_config.opam
 # file opam/cobol_data.opam
 83edcc37d98e19943d7d0e64e6235780:opam/cobol_data.opam
 # end context for opam/cobol_data.opam
+
+# begin context for opam/cobol_debugger.opam
+# file opam/cobol_debugger.opam
+d0e57dc2fecee8f1d73c31a706fad99c:opam/cobol_debugger.opam
+# end context for opam/cobol_debugger.opam
 
 # begin context for opam/cobol_indent.opam
 # file opam/cobol_indent.opam
@@ -215,6 +220,11 @@ e078c611a887dd36948a903a0f14adc0:opam/cobol_ptree.opam
 35a50f846e1d275061f482cedc87cd82:opam/ezr_toml.opam
 # end context for opam/ezr_toml.opam
 
+# begin context for opam/gdb_lwt.opam
+# file opam/gdb_lwt.opam
+29069c3db1fe567e905b6c9a11c449b7:opam/gdb_lwt.opam
+# end context for opam/gdb_lwt.opam
+
 # begin context for opam/h2mlstubs.opam
 # file opam/h2mlstubs.opam
 e310310981230c6be24eeeb78d0e1fa9:opam/h2mlstubs.opam
@@ -250,20 +260,10 @@ f9d85dc23c48354d40be427c1de2a9d8:opam/sql_ast.opam
 44afb2b171bf485476f40c2660c3087f:opam/sql_preproc.opam
 # end context for opam/sql_preproc.opam
 
-# begin context for opam/superbol-dap-server.opam
-# file opam/superbol-dap-server.opam
-881ab824ce57c13d328ac52a0ed7e5f3:opam/superbol-dap-server.opam
-# end context for opam/superbol-dap-server.opam
-
 # begin context for opam/superbol-free.opam
 # file opam/superbol-free.opam
 899b5ed3cc9d36d183304f975f3cb706:opam/superbol-free.opam
 # end context for opam/superbol-free.opam
-
-# begin context for opam/superbol-gdb-adapter.opam
-# file opam/superbol-gdb-adapter.opam
-e0d8d1923deeb2a36fb012da1eac650f:opam/superbol-gdb-adapter.opam
-# end context for opam/superbol-gdb-adapter.opam
 
 # begin context for opam/superbol-studio-oss.opam
 # file opam/superbol-studio-oss.opam
@@ -285,10 +285,14 @@ a8d08bc44bcd6d1a6367409e9a149c8a:opam/superbol-studio-oss.opam
 ff8cba3873fe5f1e018ab1512a3da22a:opam/superbol_cache.opam
 # end context for opam/superbol_cache.opam
 
+# begin context for opam/superbol_debug_server.opam
+# file opam/superbol_debug_server.opam
+9eb9e24768a1fa18686d942885d2b17d:opam/superbol_debug_server.opam
+# end context for opam/superbol_debug_server.opam
+
 # begin context for opam/superbol_free_lib.opam
 # file opam/superbol_free_lib.opam
-4dd193b595e5b3337bf4659a91134b37:opam/superbol_free_lib.opam
-06bdb3f810ebe399533a7bcd460d1dd8:opam/superbol_free_lib.opam
+1340aa8c5c4f30ac76b47684599a6fe6:opam/superbol_free_lib.opam
 # end context for opam/superbol_free_lib.opam
 
 # begin context for opam/superbol_platform.opam
@@ -576,35 +580,50 @@ aac388121edf9742ecd004075a34b109:src/autofonce/ez_win32/package.toml
 a18438bf6e347bb93779045b0a7006d1:src/autofonce/ez_win32/version.mlt
 # end context for src/autofonce/ez_win32/version.mlt
 
-# begin context for src/dap/superbol-dap-server/dune
-# file src/dap/superbol-dap-server/dune
-7537a1c461ea92c3e0f47f83ffd0a21c:src/dap/superbol-dap-server/dune
-# end context for src/dap/superbol-dap-server/dune
+# begin context for src/dap/cobol_debugger/dune
+# file src/dap/cobol_debugger/dune
+24a18ab3ab3828e1b1049dd24fdc22b9:src/dap/cobol_debugger/dune
+# end context for src/dap/cobol_debugger/dune
 
-# begin context for src/dap/superbol-dap-server/index.mld
-# file src/dap/superbol-dap-server/index.mld
-9cd98e950638cbd3a7ecd6082ff67bb7:src/dap/superbol-dap-server/index.mld
-# end context for src/dap/superbol-dap-server/index.mld
+# begin context for src/dap/cobol_debugger/index.mld
+# file src/dap/cobol_debugger/index.mld
+c23e97138596eb4b105af880febfa1c1:src/dap/cobol_debugger/index.mld
+# end context for src/dap/cobol_debugger/index.mld
 
-# begin context for src/dap/superbol-dap-server/version.mlt
-# file src/dap/superbol-dap-server/version.mlt
-a18438bf6e347bb93779045b0a7006d1:src/dap/superbol-dap-server/version.mlt
-# end context for src/dap/superbol-dap-server/version.mlt
+# begin context for src/dap/cobol_debugger/version.mlt
+# file src/dap/cobol_debugger/version.mlt
+a18438bf6e347bb93779045b0a7006d1:src/dap/cobol_debugger/version.mlt
+# end context for src/dap/cobol_debugger/version.mlt
 
-# begin context for src/dap/superbol-gdb-adapter/dune
-# file src/dap/superbol-gdb-adapter/dune
-163f2457a21e54f7d0743cf626363098:src/dap/superbol-gdb-adapter/dune
-# end context for src/dap/superbol-gdb-adapter/dune
+# begin context for src/dap/gdb_lwt/dune
+# file src/dap/gdb_lwt/dune
+115ac6ba8fa3f104401f947d6af61889:src/dap/gdb_lwt/dune
+# end context for src/dap/gdb_lwt/dune
 
-# begin context for src/dap/superbol-gdb-adapter/index.mld
-# file src/dap/superbol-gdb-adapter/index.mld
-5c4c1a8999b88f0cb033832f66e85a88:src/dap/superbol-gdb-adapter/index.mld
-# end context for src/dap/superbol-gdb-adapter/index.mld
+# begin context for src/dap/gdb_lwt/index.mld
+# file src/dap/gdb_lwt/index.mld
+6eab9973fe11693f957771cfeac2d075:src/dap/gdb_lwt/index.mld
+# end context for src/dap/gdb_lwt/index.mld
 
-# begin context for src/dap/superbol-gdb-adapter/version.mlt
-# file src/dap/superbol-gdb-adapter/version.mlt
-a18438bf6e347bb93779045b0a7006d1:src/dap/superbol-gdb-adapter/version.mlt
-# end context for src/dap/superbol-gdb-adapter/version.mlt
+# begin context for src/dap/gdb_lwt/version.mlt
+# file src/dap/gdb_lwt/version.mlt
+a18438bf6e347bb93779045b0a7006d1:src/dap/gdb_lwt/version.mlt
+# end context for src/dap/gdb_lwt/version.mlt
+
+# begin context for src/dap/superbol_debug_server/dune
+# file src/dap/superbol_debug_server/dune
+bfec5ab2bbfd82d859b63cdfaa362283:src/dap/superbol_debug_server/dune
+# end context for src/dap/superbol_debug_server/dune
+
+# begin context for src/dap/superbol_debug_server/index.mld
+# file src/dap/superbol_debug_server/index.mld
+5edb7d74b3afb7fbd246cedac14fffa5:src/dap/superbol_debug_server/index.mld
+# end context for src/dap/superbol_debug_server/index.mld
+
+# begin context for src/dap/superbol_debug_server/version.mlt
+# file src/dap/superbol_debug_server/version.mlt
+a18438bf6e347bb93779045b0a7006d1:src/dap/superbol_debug_server/version.mlt
+# end context for src/dap/superbol_debug_server/version.mlt
 
 # begin context for src/h2mlstubs/dune
 # file src/h2mlstubs/dune
@@ -938,7 +957,7 @@ a18438bf6e347bb93779045b0a7006d1:src/lsp/superbol_cache/version.mlt
 
 # begin context for src/lsp/superbol_free_lib/dune
 # file src/lsp/superbol_free_lib/dune
-9f60d60886bb8f181deb55afe3b6c8ec:src/lsp/superbol_free_lib/dune
+7fc55b13643261d8aea5b058d1dc714a:src/lsp/superbol_free_lib/dune
 # end context for src/lsp/superbol_free_lib/dune
 
 # begin context for src/lsp/superbol_free_lib/package.toml

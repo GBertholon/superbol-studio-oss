@@ -72,7 +72,7 @@ superbol_cache = "version"
 superbol_platform = "version"
 superbol_preprocs = "version"
 vscode-json = "version"
-[dependencies.superbol-dap-server]
+[dependencies.superbol_debug_server]
 version = "version"
 opt = true
 [dependencies.ez_api]
@@ -98,6 +98,6 @@ cmdliner = "<2"
 [fields]
 dune-libraries = """
    (select command_dap.ml from
-     (superbol-dap-server -> command_dap.available.ml)
+     (superbol_debug_server -> command_dap.available.ml)
      (-> command_dap.unavailable.ml))
 """

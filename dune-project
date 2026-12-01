@@ -251,7 +251,7 @@
    (dune (and ( >= 3.17.0 )( < 3.19.0 )))
   )
  (depopts
-   (superbol-dap-server (= :version))
+   (superbol_debug_server (= :version))
  )
  )
 
@@ -1120,7 +1120,7 @@
  )
 
 (package
- (name superbol-dap-server)
+ (name superbol_debug_server)
  (synopsis "SuperBOL Studio OSS Project")
  (description "SuperBOL Studio OSS is a new platform for COBOL")
  
@@ -1131,12 +1131,13 @@
  (depends
    (ocaml (>= 4.14.2))
    (yojson ( >= 2.2 ))
-   (superbol-gdb-adapter (= :version))
    (ocplib_stuff (and (>= 0.4.0) (< 1.0.0)))
    (lwt (and ( >= 5 )( < 5.9 )))
    logs
+   (gdb_lwt (= :version))
    (fmt ( >= 0.11.0 ))
    (dap ( >= 1.1.0 ))
+   (cobol_debugger (= :version))
    (angstrom ( >= 0.16.1 ))
    ppx_deriving_yojson
    ppx_deriving
@@ -1147,7 +1148,7 @@
  )
 
 (package
- (name superbol-gdb-adapter)
+ (name cobol_debugger)
  (synopsis "SuperBOL Studio OSS Project")
  (description "SuperBOL Studio OSS is a new platform for COBOL")
  
@@ -1159,8 +1160,25 @@
    (ocaml (>= 4.14.2))
    (ocplib_stuff (and (>= 0.4.0) (< 1.0.0)))
    (lwt (and ( >= 5 )( < 5.9 )))
-   logs
-   (dap ( >= 1.1.0 ))
+   (gdb_lwt (= :version))
+   odoc
+   (dune (and ( >= 3.17.0 )( < 3.19.0 )))
+  )
+ )
+
+(package
+ (name gdb_lwt)
+ (synopsis "SuperBOL Studio OSS Project")
+ (description "SuperBOL Studio OSS is a new platform for COBOL")
+ 
+  (sites
+    
+  )
+
+ (depends
+   (ocaml (>= 4.14.2))
+   (ocplib_stuff (and (>= 0.4.0) (< 1.0.0)))
+   (lwt (and ( >= 5 )( < 5.9 )))
    odoc
    (dune (and ( >= 3.17.0 )( < 3.19.0 )))
   )

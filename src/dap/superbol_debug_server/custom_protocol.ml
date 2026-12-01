@@ -1,0 +1,164 @@
+(**************************************************************************)
+(*                                                                        *)
+(*                        SuperBOL OSS Studio                             *)
+(*                                                                        *)
+(*                                                                        *)
+(*  Copyright (c) 2026 OCamlPro SAS                                       *)
+(*                                                                        *)
+(*  All rights reserved.                                                  *)
+(*  This source code is licensed under the MIT license found in the       *)
+(*  LICENSE.md file in the root directory of this source tree.            *)
+(*                                                                        *)
+(*                                                                        *)
+(**************************************************************************)
+
+(** Overrides of {!Debug_protocol} for the SuperBOL debug adapter: the launch
+    and attach requests, with their arguments completed by the
+    implementation-specific part (i.e. the launch.json configuration of the
+    VS Code extension).  Meant to be opened after [Debug_protocol]. *)
+
+(* [camel_case "use_cobcrun" = "useCobcrun"]; leading underscores are kept
+   ([camel_case "__restart" = "__restart"]). *)
+let camel_case name =
+  let n = String.length name in
+  let rec skip_underscores i =
+    if i < n && name.[i] = '_' then skip_underscores (i + 1) else i
+  in
+  let i = skip_underscores 0 in
+  match String.split_on_char '_' (String.sub name i (n - i)) with
+  | [] -> name
+  | first :: rest ->
+      String.sub name 0 i ^ first
+      ^ String.concat "" (List.map String.capitalize_ascii rest)
+
+(* [Debug_rpc] decodes request arguments with [Result.get_ok], so a decoding
+   error would only reach the client as an uninformative [Invalid_argument].
+   Report the offending JSON key instead.
+
+   ppx_deriving_yojson errors are paths ending with the OCaml field name
+   (e.g. ["M.t.use_cobcrun"]).  The JSON key is derived from it by
+   [camel_case], which relies on the convention followed by the argument
+   records below: the [@key] of a field is always the camel case of its
+   name. *)
+let decode_or_fail of_yojson json =
+  match of_yojson json with
+  | Ok _ as ok -> ok
+  | Error path ->
+      let field =
+        match String.rindex_opt path '.' with
+        | None -> path
+        | Some i -> String.sub path (i + 1) (String.length path - i - 1)
+      in
+      let key = camel_case field in
+      let problem =
+        match json with
+        | `Assoc fields when not (List.mem_assoc key fields) ->
+            Printf.sprintf "missing key \"%s\"" key
+        | `Assoc _ -> Printf.sprintf "invalid value for key \"%s\"" key
+        | _ -> "expected a JSON object"
+      in
+      let format = "Invalid debug configuration: " ^ problem in
+      let msg =
+        Debug_protocol.Message.make ~id:101 ~format ~show_user:(Some true) ()
+      in
+      raise (Debug_rpc.Error_with_message msg)
+
+(* The decoders below report errors with the name of the field they decode,
+   as expected by [decode_or_fail]. *)
+
+(* Environment variables, given as a JSON object. *)
+module Env = struct
+  type t = (string * string) list
+
+  let of_yojson json =
+    let open Yojson.Safe.Util in
+    try Ok (List.map (fun (name, value) -> name, to_string value)
+              (to_assoc json))
+    with Type_error _ -> Error "env"
+
+  let to_yojson env =
+    `Assoc (List.map (fun (name, value) -> name, `String value) env)
+
+  let pp ppf env = Yojson.Safe.pretty_print ppf (to_yojson env)
+end
+
+(* Either a boolean, or the name of the terminal to run the program in. *)
+module Terminal_option = struct
+  (* Terminal where the debugged program runs. *)
+  (* TODO: Add support for integrated terminal. *)
+  type t =
+    | No_terminal
+    | External
+    (* Only on Unix: *)
+    | Xterm
+    | Gnome_terminal
+    | Xfce4_terminal
+    | Konsole
+
+  let of_yojson = function
+    | `Bool false -> Ok No_terminal
+    | `Bool true | `String "external" -> Ok External
+    | `String "xterm" -> Ok Xterm
+    | `String "gnome-terminal" -> Ok Gnome_terminal
+    | `String "xfce4-terminal" -> Ok Xfce4_terminal
+    | `String "konsole" -> Ok Konsole
+    | _ -> Error "terminal"
+
+  let to_yojson = function
+    | No_terminal -> `Bool false
+    | External -> `Bool true
+    | Xterm -> `String "xterm"
+    | Gnome_terminal -> `String "gnome-terminal"
+    | Xfce4_terminal -> `String "xfce4-terminal"
+    | Konsole -> `String "konsole"
+
+  let pp ppf terminal = Yojson.Safe.pretty_print ppf (to_yojson terminal)
+end
+
+module Launch_command = struct
+  include Debug_protocol.Launch_command
+
+  module Arguments = struct
+    type t = {
+      no_debug : bool option; [@key "noDebug"] [@default None]
+      __restart : Debug_protocol.Any.t option; [@default None] [@opaque]
+      target : string;
+      arguments : string;
+      cwd : string option; [@default None]
+      group : string list; [@default []]
+      env : Env.t; [@default []]
+      verbose : bool; (* TODO: useless for a remote server? *)
+      terminal : Terminal_option.t;
+      use_cobcrun : bool; [@key "useCobcrun"]
+      cobcrun_path : string; [@key "cobcrunPath"]
+      source_dirs : string list; [@key "sourceDirs"] [@default []]
+    }
+    [@@deriving yojson { strict = false }, show]
+
+    let of_yojson = decode_or_fail of_yojson
+  end
+end
+
+module Attach_command = struct
+  include Debug_protocol.Attach_command
+
+  module Arguments = struct
+    type t = {
+      __restart : Debug_protocol.Any.t option; [@default None] [@opaque]
+      pid : string option; [@default None]
+      remote_debugger : string option; [@key "remoteDebugger"] [@default None]
+      target : string;
+      arguments : string;
+      cwd : string option; [@default None]
+      group : string list; [@default []]
+      env : Env.t; [@default []]
+      verbose : bool;
+      use_cobcrun : bool; [@key "useCobcrun"]
+      cobcrun_path : string; [@key "cobcrunPath"]
+      source_dirs : string list; [@key "sourceDirs"] [@default []]
+    }
+    [@@deriving yojson { strict = false }, show]
+
+    let of_yojson = decode_or_fail of_yojson
+  end
+end

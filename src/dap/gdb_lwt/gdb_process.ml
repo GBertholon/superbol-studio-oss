@@ -1,0 +1,189 @@
+(**************************************************************************)
+(*                                                                        *)
+(*                        SuperBOL OSS Studio                             *)
+(*                                                                        *)
+(*                                                                        *)
+(*  Copyright (c) 2026 OCamlPro SAS                                       *)
+(*                                                                        *)
+(*  All rights reserved.                                                  *)
+(*  This source code is licensed under the MIT license found in the       *)
+(*  LICENSE.md file in the root directory of this source tree.            *)
+(*                                                                        *)
+(*                                                                        *)
+(**************************************************************************)
+
+open EzCompat
+open Types
+
+type t = {
+  process : Lwt_process.process_full;
+  mutable tok : int;
+  (* Pending commands, by token *)
+  mutable pending : Mi_record.result Lwt.u IntMap.t;
+  events : event Lwt_stream.t;
+  logger : Log.t;
+}
+
+let write_line gdb fmt =
+  Format.kasprintf
+    (fun s ->
+       Log.gdb_input gdb.logger s;
+       Lwt_io.write_line gdb.process#stdin s)
+    fmt
+
+let read_lines ic f =
+  let rec loop () =
+    match%lwt Lwt_io.read_line ic with
+    | exception End_of_file -> Lwt.return_unit
+    | line -> f line; loop ()
+  in
+  loop ()
+
+let send_command gdb command =
+  let reply, resolver = Lwt.wait () in
+  gdb.tok <- gdb.tok + 1;
+  gdb.pending <- IntMap.add gdb.tok resolver gdb.pending;
+  let%lwt () = write_line gdb "%d-%s" gdb.tok command in
+  reply
+
+(* Events *)
+
+(* Names of the libraries listed in [key] of a solib-event stop *)
+let libraries async_record key =
+  Mi_record.afield async_record key
+  |> Mi_record.Value.kv_filter_map (fun k lib ->
+      if k = "library" then Some (Mi_record.Value.string lib) else None)
+
+let stop_reason logger async_record =
+  let string key = Mi_record.(afield async_record key |> Value.string) in
+  match string "reason" with
+  | "breakpoint-hit" -> Breakpoint_hit { temporary = string "disp" = "del" }
+  | "location-reached" -> Location_reached
+  | "end-stepping-range" -> End_stepping_range
+  | "function-finished" -> Function_finished
+  | "signal-received" -> Signal_received
+  | "exited-normally" -> Exited_normally
+  | "exited" ->
+      (* NOTE: GDB gives the exit code in octal *)
+      let exit_code = string "exit-code" in
+      begin match int_of_string_opt ("0o" ^ exit_code) with
+        | Some code -> Exited code
+        | None ->
+            Log.warn logger (fun k -> k "invalid exit code: %S" exit_code);
+            Exited (-1)
+      end
+  | "solib-event" ->
+      Solib_event
+        {
+          added = libraries async_record "added";
+          removed = libraries async_record "removed";
+        }
+  | reason -> Other reason
+
+let event_of_async logger (async_record : Mi_record.async) =
+  let int key = Mi_record.(afield async_record key |> Value.int) in
+  let string key = Mi_record.(afield async_record key |> Value.string) in
+  match async_record.kind, async_record.class_ with
+  | Mi_record.Exec, Mi_record.Running -> Some Running
+  | Mi_record.Exec, Mi_record.Stopped ->
+      let thread_id =
+        Mi_record.(afield async_record "thread-id" |> Value.(opt int))
+      in
+      let frame = Mi_record.(frame_of_value (afield async_record "frame")) in
+      Some (Stopped { reason = stop_reason logger async_record; thread_id; frame })
+  | Mi_record.Notify, Mi_record.ThreadCreated -> Some (Thread_created (int "id"))
+  | Mi_record.Notify, Mi_record.ThreadExited -> Some (Thread_exited (int "id"))
+  | Mi_record.Notify, Mi_record.LibraryLoaded ->
+      Some (Library_loaded (string "target-name"))
+  | Mi_record.Notify, Mi_record.LibraryUnloaded ->
+      Some (Library_unloaded (string "target-name"))
+  | _ ->
+      Log.debug logger (fun k ->
+          k "%s events are ignored"
+            (Mi_record.string_of_async_class async_record.class_));
+      None
+
+let event_of_stream ({ kind; output } : Mi_record.stream) =
+  let kind =
+    match kind with
+    | Mi_record.Console -> Console
+    | Mi_record.Log -> Log
+    (* TODO: GDB only reports the output of the program for remote targets *)
+    | Mi_record.Target -> Program_stdout
+  in
+  Output (kind, output)
+
+let on_mi_record gdb ~push (record : Mi_record.t) =
+  match record with
+  | Result ({ token = Some tok; _ } as result_record)
+    when IntMap.mem tok gdb.pending ->
+      let resolver = IntMap.find tok gdb.pending in
+      gdb.pending <- IntMap.remove tok gdb.pending;
+      Lwt.wakeup_later resolver result_record
+  | Result _ ->
+      Log.warn gdb.logger (fun k -> k "unexpected reply: %s" (Mi_record.to_string record))
+  | Async async_record ->
+      Option.iter (fun event -> push (Some event)) (event_of_async gdb.logger async_record)
+  | Stream stream_record ->
+      push (Some (event_of_stream stream_record))
+  | Prompt ->
+      ()
+
+let on_gdb_output gdb ~push line =
+  Log.gdb_output gdb.logger line;
+  let lexbuf = Lexing.from_string ~with_positions:false line in
+  try on_mi_record gdb ~push (Mi_parser.record Mi_lexer.token lexbuf)
+  with exn ->
+    Log.warn gdb.logger (fun k -> k "%s" (Printexc.to_string exn))
+
+(* Start and exit *)
+
+(* Settings that Gdb_lwt relies on, applied before any command *)
+let settings =
+  [
+    (* NOTE: mi-async is GDB 7.8 (2014), was target-async before *)
+    "mi-async on";
+    (* Libraries may contain the code of breakpoints to insert *)
+    "stop-on-solib-events 1";
+    (* Values are printed completely, without pretty-printers *)
+    "print null-stop off";
+    "print raw-values on";
+    "print elements 1000";
+    "print repeats 1000";
+    "charset UTF-8";
+  ]
+
+let spawn ~logger ~gdb_path =
+  let args =
+    Array.of_list
+      ([ "gdb"; "--interpreter=mi2"; "--quiet" ]
+       @ List.concat_map (fun setting -> [ "-iex"; "set " ^ setting ]) settings)
+  in
+  let process = Lwt_process.open_process_full (gdb_path, args) in
+  let events, push = Lwt_stream.create () in
+  let gdb = { process; tok = 0; pending = IntMap.empty; events; logger } in
+  let stdout = read_lines process#stdout (on_gdb_output gdb ~push) in
+  let stderr =
+    read_lines process#stderr (fun line ->
+        (* TODO: check that this is indeed the output of the debuggee *)
+        push (Some (Output (Program_stderr, line ^ "\n"))))
+  in
+  Lwt.async (fun () ->
+      let%lwt () = Lwt.join [ stdout; stderr ] in
+      push None;
+      Lwt.return_unit);
+  gdb
+
+let events gdb = gdb.events
+
+let wait gdb = gdb.process#status
+
+let exit gdb =
+  (* GDB may end before its reply [^exit] is read: it is not waited for. *)
+  Lwt.dont_wait
+    (fun () ->
+       let%lwt _reply = send_command gdb "gdb-exit" in
+       Lwt.return_unit)
+    (fun exn ->
+       Log.warn gdb.logger (fun k -> k "gdb-exit failed: %s" (Printexc.to_string exn)));
+  wait gdb

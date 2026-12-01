@@ -1,0 +1,40 @@
+(**************************************************************************)
+(*                                                                        *)
+(*                        SuperBOL OSS Studio                             *)
+(*                                                                        *)
+(*                                                                        *)
+(*  Copyright (c) 2026 OCamlPro SAS                                       *)
+(*                                                                        *)
+(*  All rights reserved.                                                  *)
+(*  This source code is licensed under the MIT license found in the       *)
+(*  LICENSE.md file in the root directory of this source tree.            *)
+(*                                                                        *)
+(*                                                                        *)
+(**************************************************************************)
+
+open Types
+
+(** A running GDB process *)
+type t
+
+(** [spawn ~gdb_path] starts a GDB process and setups it for use with this library. *)
+val spawn: logger:Log.t -> gdb_path:string -> t
+
+(** Stream of events reported by GDB. The stream ends with the output of GDB.
+    It should be consumed, as its events are kept until then. *)
+val events: t -> event Lwt_stream.t
+
+(** [exit gdb] asks GDB to exit, and returns its exit status once it has
+    exited. *)
+val exit: t -> Unix.process_status Lwt.t
+
+(** [wait gdb] waits for GDB to exit, and returns its exit status. *)
+val wait: t -> Unix.process_status Lwt.t
+
+(**/**)
+
+(* Semi-private functions for other modules in [Gdb_lwt] *)
+
+(* [send_command gdb command] sends the GDB/MI [command],
+   and returns the reply of GDB, whatever its class (including [Error]). *)
+val send_command: t -> string -> Mi_record.result Lwt.t
