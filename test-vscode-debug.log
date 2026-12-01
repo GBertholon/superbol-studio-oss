@@ -1,0 +1,548 @@
+rm -rf _dist
+opam exec -- dune build --root="$(pwd)"  \
+	src/vscode/superbol-vscode-oss/superbol_vscode_oss.bc.js
+cp -fl _build/default/src/vscode/superbol-vscode-oss/superbol_vscode_oss.bc.js _out/
+make bundle-debug
+make[1] : on entre dans le répertoire « /home/guillaume/Documents/padbol/public »
+./scripts/before.sh build
+opam exec -- dune build --root="$(pwd)" 	\
+	_build/install/default/bin/superbol-free _build/install/default/bin/tramabol
+./scripts/copy-bin.sh superbol-studio-oss superbol-vscode-lib superbol-vscode-oss interop-js-stubs node-js-stubs vscode-js-stubs vscode-languageclient-js-stubs vscode-json vscode-debugprotocol superbol-free superbol_free_lib superbol_preprocs superbol_project superbol_cache superbol_platform cobol_common cobol_parser cobol_ptree ebcdic_lib cobol_lsp pretty cobol_config cobol_indent cobol_indent_old cobol_preproc cobol_data cobol_typeck cobol_unit ez_toml ezr_toml sql_preproc sql_ast sql_parser cobol_cfg autofonce autofonce_core autofonce_lib autofonce_m4 autofonce_share autofonce_patch autofonce_config autofonce_misc ez_win32 ez_call h2mlstubs tramabol tramabol_lib ezlibcob cobol_interp cir_types cir_builder cir_logic cobol_procedure superbol_debug_server cobol_debugger gdb_lwt
+./scripts/after.sh build
+cp -f package.json package.json.prev
+./_build/default/src/lsp/superbol-free/main.exe json vscode --gen package.json
+File "package.json" generated
+diff -u package.json.prev package.json && rm -f package.json.prev 
+npx  esbuild _out/superbol-vscode-oss-bundle.js \
+                --bundle \
+                --external:vscode \
+                --outdir=_dist \
+                --platform=node \
+                --target=es6 \
+                --sourcemap
+make[1] : on quitte le répertoire « /home/guillaume/Documents/padbol/public »
+opam exec -- dune build --root="$(pwd)" test/vscode_debugger/main.bc.js \
+	src/lsp/superbol-free/main.exe
+cobc   : /home/guillaume/Documents/padbol/public/import/gnucobol/_install/bin/cobc
+cobcrun: /home/guillaume/Documents/padbol/public/import/gnucobol/_install/bin/cobcrun
+rm -rf _build/vscode-debug-transcripts
+mkdir -p _build/vscode-debug-transcripts
+[90m[main 2026-11-30T14:50:57.474Z][0m [node-compile-cache] main: packaged cache inactive (status: disabled, configured: /usr/share/codium/resources/app/node-compile-cache/main, active: none)
+[90m[main 2026-11-30T14:50:57.523Z][0m StorageMainService: creating application shared storage
+[90m[main 2026-11-30T14:50:57.589Z][0m [shared storage] Creating shared storage database at ':memory:' (wasCreated: true)
+[90m[main 2026-11-30T14:50:57.589Z][0m [shared storage] Initializing fallback application storage (path: in-memory)
+[90m[main 2026-11-30T14:50:57.609Z][0m [shared storage] Fallback application storage initialized with 3 items
+[90m[main 2026-11-30T14:50:57.609Z][0m update#setState disabled
+[90m[main 2026-11-30T14:50:57.609Z][0m update#ctor - updates are disabled as there is no update URL
+[RemoteAgentHost] Reconciling: desired=[], current=[]
+Started local extension host with pid 60363.
+[AccountPolicyGate] apply: state=inactive, reason=undefined, isRestricted=false
+Loading development extension at /home/guillaume/Documents/padbol/public
+[RemoteAgentHost] Reconciling: desired=[], current=[]
+
+Stepping
+  FAIL    step over walks the main paragraph without entering performed paragraphs
+            -> the program terminated instead of stopping
+  FAIL    step over PERFORM ... TIMES skips all iterations
+            -> after stepping over: expected 12, got 11
+  FAIL    step into PERFORM enters the paragraph
+            -> expected line 19 or 20, got 11
+  FAIL    step into a statement other than PERFORM steps over it
+            -> after stepping into DISPLAY: expected 10, got 20
+  FAIL    step out of nested paragraphs returns to the main paragraph
+            -> the program terminated instead of stopping
+  FAIL    step out of a paragraph reached by breakpoint
+            -> after stepping out: expected 11, got 20
+  FAIL    step out of a paragraph performed THRU continues with the range
+            -> the program terminated instead of stopping
+[AccountPolicyGate] apply: state=inactive, reason=undefined, isRestricted=false
+  FAIL    breakpoints interrupt step over
+            -> after stepping over: expected 23, got 11
+  ok      step over STOP RUN ends the session
+  ok      step out of the main paragraph ends the session
+  (Stepping: 6s)
+
+Breakpoints
+  ok      a breakpoint in a loop stops on each iteration
+  ok      breakpoint on STOP RUN
+  ok      breakpoint on the last statement of the program
+  FAIL    breakpoints added while stopped are hit
+            -> the program terminated instead of stopping
+  ok      removed breakpoints are not hit anymore
+  ok      disabled breakpoints are not hit
+  FAIL    breakpoints outside the procedure division are never hit
+            -> timed out waiting for the debug session
+  BUG?    conditional breakpoint with a COBOL condition stops only when it holds
+            -> the program terminated instead of stopping
+  BUG?    hit-count breakpoint stops on the given hit
+            -> I at the first stop: expected 3, got 1
+  BUG?    breakpoint on a comment line stops at the next statement
+            -> timed out waiting for the debug session
+  BUG?    breakpoint on a paragraph header stops at the paragraph
+            -> expected line 15 or 16, got 14
+  BUG?    function breakpoint on the program name stops in the program
+            -> the program terminated instead of stopping
+  BUG?    function breakpoint on a paragraph name stops in the paragraph
+            -> timed out waiting for the debug session
+  (Breakpoints: 43s)
+
+Variables
+  ok      the Local scope lists the level-01 items of WORKING-STORAGE
+  ok      alphanumeric items show their text
+  ok      values reflect the statements executed so far
+  BUG?    changing a numeric item stores the number, right-justified
+            -> N cannot be changed
+  FAIL    changing an alphanumeric item affects the rest of the execution
+            -> NAME cannot be changed
+  BUG?    numeric DISPLAY items show a number, not their raw storage
+            -> N shows "\"0005\" group"
+  BUG?    signed decimal items show their sign and decimal point
+            -> S (-12.5) shows "\"0125p\" group"
+  BUG?    binary (COMP) items show their numeric value
+            -> C (77) shows "\"\\000\\000\\000M\" group"
+  BUG?    items are typed after their COBOL category
+            -> N is typed group, NAME is typed group
+  BUG?    group items expand into their subordinate items
+            -> no variable REC-ID (have: size, value)
+  BUG?    tables expand into their elements
+            -> TBL expands into: 6, "000700"
+  (Variables: 6s)
+
+Watch expressions
+  ok      watching an elementary numeric item shows its value
+  ok      watching an alphanumeric item shows its text
+  ok      watching an unknown name reports it cannot be evaluated
+  BUG?    watching a subordinate item shows its value
+            -> REC-ID: expected 42, got "not available"
+  BUG?    watching a qualified item shows its value
+            -> REC-ID OF REC: expected 42, got "not available"
+  BUG?    watching a table element shows its value
+            -> ITEM (2): expected 7, got "not available"
+  BUG?    watching a binary (COMP) item shows its value
+            -> C: expected 77, got "\"\\000\\000\\000M\""
+  BUG?    watching an arithmetic expression computes it
+            -> N + 1 (N = 5): expected 6, got "not available"
+  BUG?    watching a numeric item shows a number, not its raw storage
+            -> N: got "\"0005\""
+  (Watch expressions: 4s)
+
+CALLed programs
+  ok      step over CALL does not enter the called program
+  ok      step into CALL enters the called program
+  ok      step over GOBACK returns to the calling program
+  ok      step over a PERFORM in a called program stays in that program
+  ok      the call stack shows the called program above the calling one
+  BUG?    the call stack shows the CALL statement in the calling program
+            -> frames: callee_            ADD 10 TO N.@8, callee@51, caller_@123, caller@51, main@33
+  BUG?    breakpoint on GOBACK is hit
+            -> the program terminated instead of stopping
+  BUG?    step out of a called program returns to the calling program
+            -> the program terminated instead of stopping
+  no bug  breakpoints in several source files are all hit
+  no bug  changing breakpoints in a file keeps those of other files
+  BUG?    LINKAGE items of the called program show the passed data
+            -> no variable N (have: RETURN-CODE)
+  no bug  the call stack only shows COBOL programs
+  (CALLed programs: 8s)
+
+Session lifecycle
+  ok      a program without breakpoints runs to completion
+  FAIL    program output appears in the debug console
+            -> program output: ""
+  ok      stopping the debugger ends the session
+  FAIL    a module is run with cobcrun, and its breakpoints are hit
+            -> DialogService: refused to show dialog in tests. Contents: DialogService: refused to show dialog in tests. Contents: Gdb_lwt__Gdb_commands.Error("/tmp/superbol-vscode-test-qIbJUt/work/modul/modul: Aucun fichier ou dossier de ce nom. (from file-exec-and-symbols \"/tmp/superbol-vscode-test-qIbJUt/work/modul/modul\")")
+  FAIL    runtime errors are reported
+            -> no mention of ITEM in the output or debug console
+               [output and console: "Stopped due to shared library event (no libraries added or removed)\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/lib/x86_64-linux-gnu/libthread_db.so.1\".\nStopped due to shared library event:\n  Inferior loaded /home/guillaume/Documents/padbol/public/import/gnucobol/_install/lib/libcob.so.4\n    /lib/x86_64-linux-gnu/libc.so.6\n    /lib/x86_64-linux-gnu/libgmp.so.10\n    /lib/x86_64-linux-gnu/libxml2.so.2\n    /lib/x86_64-linux-gnu/libcjson.so.1\n    /lib/x86_64-linux-gnu/libpanelw.so.6\n    /lib/x86_64-linux-gnu/libncursesw.so.6\n    /lib/x86_64-linux-gnu/libtinfo.so.6\n    /lib/x86_64-linux-gnu/libdb-5.3.so\n    /lib/x86_64-linux-gnu/libz.so.1\n    /lib/x86_64-linux-gnu/liblzma.so.5\n    /lib/x86_64-linux-gnu/libm.so.6\nStopped due to shared library event (no libraries added or removed)\n[Inferior 1 (process 62490) exited with code 01]\n"]
+  BUG?    program output is shown as soon as it is printed
+            -> program output when stopped on line 5: ""
+  BUG?    pausing a running program stops it at a COBOL statement
+            -> paused at (unknown):0
+  BUG?    a runtime error stops the program at the faulty statement
+            -> the program terminated instead of stopping
+  BUG?    the debug console does not show gdb's internal messages
+            -> the debug console shows internal messages of gdb
+               [console: "Stopped due to shared library event (no libraries added or removed)\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/lib/x86_64-linux-gnu/libthread_db.so.1\".\nStopped due to shared library event:\n  Inferior loaded /home/guillaume/Documents/padbol/public/import/gnucobol/..."]
+  (Session lifecycle: 5s)
+
+Build tasks
+  ok      the four default build tasks are offered
+  ok      build module (debug) builds a module of the active file with debug information
+  ok      build module builds a module without debug information
+  ok      build executable (debug) builds an executable
+  ok      compilation errors are reported as problems on the source file
+  ok      a build task without an active editor does not build anything
+  ok      copybook directories from superbol.toml are passed to cobc
+  ok      the dialect from superbol.toml is passed to cobc
+  (rewriting the configuration files: superbol.cobcPath: expected "/home/guillaume/Documents/padbol/public/import/gnucobol/_install/bin/cobc", got "cobc")
+  ok      the superbol.cobcPath setting selects the compiler
+  ok      a tasks.json task of type superbol builds a module by default
+  ok      a tasks.json task can build an executable
+  ok      extraArgs of a tasks.json task are passed to cobc
+  ok      a tasks.json task with a missing compiler fails
+  no bug  listingsTarget of a tasks.json task generates listings in that directory
+  BUG?    customizing a default build task in tasks.json applies to that task
+            -> tasks named SuperBOL: build module (debug): SuperBOL/build module (debug), Workspace/SuperBOL: build module (debug)
+  no bug  building a file whose name contains a space
+  (Build tasks: 19s)
+
+Debug configurations
+  FAIL    F5 builds the active file as a module and stops at its breakpoints
+            -> program output: ""
+  ok      F5 fills in the default debug configuration
+  FAIL    Ctrl+F5 builds without debug information and runs the program
+            -> SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)
+  FAIL    F5 rebuilds the program after it changed
+            -> program output: ""
+  ok      F5 does not start debugging when the build fails
+  FAIL    F5 debugs a program whose PROGRAM-ID differs from the file name
+            -> the program terminated instead of stopping
+               [SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)]
+               [started {"name":"SuperBOL: default debug","type":"superbol-gdb","request":"launch","preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"/tmp/superbol-vscode-test-qIbJUt/project/main-prog.cbl","arguments":"","verbose":false,"terminal":false,"cobcrunPath":"cobcrun"}]
+               [terminal "build module (debug)"]
+               [console: "shared library event:\n  Inferior loaded ./main-prog.so\nStopped due to shared library event (no libraries added or removed)\nStopped due to shared library event (no libraries added or removed)\nwarning: Temporarily disabling breakpoints for unloaded shared library \"./main-prog.so\"\nStopped due to shared library event:\n  Inferior unloaded ./main-prog.so\n[Inferior 1 (process 63822) exited with code 01]\n"]
+  FAIL    a program can CALL a module built beforehand
+            -> program output: ""
+  no bug  breakpoints in a CALLed module are hit
+  BUG?    F5 on a file in a sub-directory
+            -> timed out waiting for the debug session
+               [SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)]
+               [started {"name":"SuperBOL: default debug","type":"superbol-gdb","request":"launch","preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"/tmp/superbol-vscode-test-qIbJUt/project/src/hello.cbl","arguments":"","verbose":false,"terminal":false,"cobcrunPath":"cobcrun"}]
+               [terminal "build module (debug)"]
+               [console: "  /lib/x86_64-linux-gnu/libxml2.so.2\n    /lib/x86_64-linux-gnu/libcjson.so.1\n    /lib/x86_64-linux-gnu/libpanelw.so.6\n    /lib/x86_64-linux-gnu/libncursesw.so.6\n    /lib/x86_64-linux-gnu/libtinfo.so.6\n    /lib/x86_64-linux-gnu/libdb-5.3.so\n    /lib/x86_64-linux-gnu/libz.so.1\n    /lib/x86_64-linux-gnu/liblzma.so.5\n    /lib/x86_64-linux-gnu/libm.so.6\n[Inferior 1 (process 63992) exited with code 01]\n"]
+  BUG?    F5 on a file whose name contains a space
+            -> the program terminated instead of stopping
+               [SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)]
+               [started {"name":"SuperBOL: default debug","type":"superbol-gdb","request":"launch","preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"/tmp/superbol-vscode-test-qIbJUt/project/my prog.cbl","arguments":"","verbose":false,"terminal":false,"cobcrunPath":"cobcrun"}]
+               [terminal "build module (debug)"]
+               [console: "  /lib/x86_64-linux-gnu/libxml2.so.2\n    /lib/x86_64-linux-gnu/libcjson.so.1\n    /lib/x86_64-linux-gnu/libpanelw.so.6\n    /lib/x86_64-linux-gnu/libncursesw.so.6\n    /lib/x86_64-linux-gnu/libtinfo.so.6\n    /lib/x86_64-linux-gnu/libdb-5.3.so\n    /lib/x86_64-linux-gnu/libz.so.1\n    /lib/x86_64-linux-gnu/liblzma.so.5\n    /lib/x86_64-linux-gnu/libm.so.6\n[Inferior 1 (process 64189) exited with code 01]\n"]
+  ok      the launch configuration snippet builds and debugs the active file
+  FAIL    a launch configuration with only a type and a request gets the defaults
+            -> timed out waiting for the debug session
+               [no task ran]
+               [no debug session started]
+               [no terminal]
+               [console: ""]
+  ok      a launch configuration can build and debug an executable
+  ok      an executable is debugged without cobcrun when useCobcrun is not given
+  FAIL    arguments are passed to the program
+            -> timed out waiting for the debug session
+               [no task ran]
+               [no debug session started]
+               [no terminal]
+               [console: ""]
+  FAIL    environment variables are passed to the program
+            -> timed out waiting for the debug session
+               [no task ran]
+               [no debug session started]
+               [no terminal]
+               [console: ""]
+  BUG?    the program runs in a configured working directory
+            -> timed out waiting for the debug session
+               [no task ran]
+               [no debug session started]
+               [no terminal]
+               [console: ""]
+  FAIL    Ctrl+F5 with a launch configuration runs the program
+            -> timed out waiting for hello.out to be created
+               [no task ran]
+               [no debug session started]
+               [no terminal]
+               [console: ""]
+  BUG?    a launch configuration with a fixed target builds that target
+            -> timed out waiting for the debug session
+               [no task ran]
+               [no debug session started]
+               [no terminal]
+               [console: ""]
+  BUG?    F5 without a build task nor a built program ends the session
+            -> timed out waiting for the debug session
+               [no task ran]
+               [no debug session started]
+               [no terminal]
+               [console: ""]
+  (Debug configurations: 455s)
+
+Expected behaviors: 38 ok, 23 FAILED
+Probes for suspected bugs: 33 BUG?, 6 no bug
+
+Suspected bugs:
+  - [Breakpoints] conditional breakpoint with a COBOL condition stops only when it holds
+  - [Breakpoints] hit-count breakpoint stops on the given hit
+  - [Breakpoints] breakpoint on a comment line stops at the next statement
+  - [Breakpoints] breakpoint on a paragraph header stops at the paragraph
+  - [Breakpoints] function breakpoint on the program name stops in the program
+  - [Breakpoints] function breakpoint on a paragraph name stops in the paragraph
+  - [Variables] changing a numeric item stores the number, right-justified
+  - [Variables] numeric DISPLAY items show a number, not their raw storage
+  - [Variables] signed decimal items show their sign and decimal point
+  - [Variables] binary (COMP) items show their numeric value
+  - [Variables] items are typed after their COBOL category
+  - [Variables] group items expand into their subordinate items
+  - [Variables] tables expand into their elements
+  - [Watch expressions] watching a subordinate item shows its value
+  - [Watch expressions] watching a qualified item shows its value
+  - [Watch expressions] watching a table element shows its value
+  - [Watch expressions] watching a binary (COMP) item shows its value
+  - [Watch expressions] watching an arithmetic expression computes it
+  - [Watch expressions] watching a numeric item shows a number, not its raw storage
+  - [CALLed programs] the call stack shows the CALL statement in the calling program
+  - [CALLed programs] breakpoint on GOBACK is hit
+  - [CALLed programs] step out of a called program returns to the calling program
+  - [CALLed programs] LINKAGE items of the called program show the passed data
+  - [Session lifecycle] program output is shown as soon as it is printed
+  - [Session lifecycle] pausing a running program stops it at a COBOL statement
+  - [Session lifecycle] a runtime error stops the program at the faulty statement
+  - [Session lifecycle] the debug console does not show gdb's internal messages
+  - [Build tasks] customizing a default build task in tasks.json applies to that task
+  - [Debug configurations] F5 on a file in a sub-directory
+  - [Debug configurations] F5 on a file whose name contains a space
+  - [Debug configurations] the program runs in a configured working directory
+  - [Debug configurations] a launch configuration with a fixed target builds that target
+  - [Debug configurations] F5 without a build task nor a built program ends the session
+[90m[main 2026-11-30T15:00:04.095Z][0m Extension host with pid 60363 exited with code: 0, signal: unknown.
+--- test/vscode_debugger/expected/breakpoints.expected
++++ _build/vscode-debug-transcripts/breakpoints.output
+@@ -2,18 +2,21 @@
+   ok      a breakpoint in a loop stops on each iteration
+   ok      breakpoint on STOP RUN
+   ok      breakpoint on the last statement of the program
+-  ok      breakpoints added while stopped are hit
++  FAIL    breakpoints added while stopped are hit
++            -> the program terminated instead of stopping
+   ok      removed breakpoints are not hit anymore
+   ok      disabled breakpoints are not hit
+-  ok      breakpoints outside the procedure division are never hit
++  FAIL    breakpoints outside the procedure division are never hit
++            -> timed out waiting for the debug session
+   BUG?    conditional breakpoint with a COBOL condition stops only when it holds
+-            -> I at the first stop: expected 3, got 1
++            -> the program terminated instead of stopping
+   BUG?    hit-count breakpoint stops on the given hit
+             -> I at the first stop: expected 3, got 1
+   BUG?    breakpoint on a comment line stops at the next statement
+-            -> the program terminated instead of stopping
+-  no bug  breakpoint on a paragraph header stops at the paragraph
++            -> timed out waiting for the debug session
++  BUG?    breakpoint on a paragraph header stops at the paragraph
++            -> expected line 15 or 16, got 14
+   BUG?    function breakpoint on the program name stops in the program
+             -> the program terminated instead of stopping
+   BUG?    function breakpoint on a paragraph name stops in the paragraph
+-            -> the program terminated instead of stopping
++            -> timed out waiting for the debug session
+--- test/vscode_debugger/expected/called-programs.expected
++++ _build/vscode-debug-transcripts/called-programs.output
+@@ -5,16 +5,13 @@
+   ok      step over a PERFORM in a called program stays in that program
+   ok      the call stack shows the called program above the calling one
+   BUG?    the call stack shows the CALL statement in the calling program
+-            -> frames: callee_ (ADD 10 TO N.)@8, callee@0, caller_@0, caller@0, main@0
++            -> frames: callee_            ADD 10 TO N.@8, callee@51, caller_@123, caller@51, main@33
+   BUG?    breakpoint on GOBACK is hit
+             -> the program terminated instead of stopping
+   BUG?    step out of a called program returns to the calling program
+             -> the program terminated instead of stopping
+-  BUG?    breakpoints in several source files are all hit
+-            -> first stop: expected callee.cbl:12, got caller.cbl:9
+-  BUG?    changing breakpoints in a file keeps those of other files
+-            -> first stop: expected callee.cbl:12, got caller.cbl:9
++  no bug  breakpoints in several source files are all hit
++  no bug  changing breakpoints in a file keeps those of other files
+   BUG?    LINKAGE items of the called program show the passed data
+             -> no variable N (have: RETURN-CODE)
+-  BUG?    the call stack only shows COBOL programs
+-            -> non-COBOL frames: callee, caller_, caller, main
++  no bug  the call stack only shows COBOL programs
+--- test/vscode_debugger/expected/debug-configurations.expected
++++ _build/vscode-debug-transcripts/debug-configurations.output
+@@ -1,39 +1,63 @@
+ Debug configurations
+-  ok      F5 builds the active file as a module and stops at its breakpoints
++  FAIL    F5 builds the active file as a module and stops at its breakpoints
++            -> program output: ""
+   ok      F5 fills in the default debug configuration
+-  ok      Ctrl+F5 builds without debug information and runs the program
+-  ok      F5 rebuilds the program after it changed
++  FAIL    Ctrl+F5 builds without debug information and runs the program
++            -> SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)
++  FAIL    F5 rebuilds the program after it changed
++            -> program output: ""
+   ok      F5 does not start debugging when the build fails
+-  ok      F5 debugs a program whose PROGRAM-ID differs from the file name
+-  ok      a program can CALL a module built beforehand
++  FAIL    F5 debugs a program whose PROGRAM-ID differs from the file name
++            -> the program terminated instead of stopping
++               [SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)]
++               [started {"name":"SuperBOL: default debug","type":"superbol-gdb","request":"launch","preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"$PROJECT/main-prog.cbl","arguments":"","verbose":false,"terminal":false,"cobcrunPath":"cobcrun"}]
++               [terminal "build module (debug)"]
++  FAIL    a program can CALL a module built beforehand
++            -> program output: ""
+   no bug  breakpoints in a CALLed module are hit
+   BUG?    F5 on a file in a sub-directory
+-            -> the program terminated instead of stopping
++            -> timed out waiting for the debug session
+                [SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)]
+-               [started {"gdbargs":["-q","--interpreter=mi2"],"name":"SuperBOL: default debug","type":"superbol-gdb","request":"launch","preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"$PROJECT/src/hello.cbl","arguments":"","group":[],"coverage":false,"gdbtty":false,"sourceDirs":[]}]
++               [started {"name":"SuperBOL: default debug","type":"superbol-gdb","request":"launch","preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"$PROJECT/src/hello.cbl","arguments":"","verbose":false,"terminal":false,"cobcrunPath":"cobcrun"}]
+                [terminal "build module (debug)"]
+   BUG?    F5 on a file whose name contains a space
+             -> the program terminated instead of stopping
+                [SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)]
+-               [started {"gdbargs":["-q","--interpreter=mi2"],"name":"SuperBOL: default debug","type":"superbol-gdb","request":"launch","preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"$PROJECT/my prog.cbl","arguments":"","group":[],"coverage":false,"gdbtty":false,"sourceDirs":[]}]
++               [started {"name":"SuperBOL: default debug","type":"superbol-gdb","request":"launch","preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"$PROJECT/my prog.cbl","arguments":"","verbose":false,"terminal":false,"cobcrunPath":"cobcrun"}]
+                [terminal "build module (debug)"]
+   ok      the launch configuration snippet builds and debugs the active file
+-  ok      a launch configuration with only a type and a request gets the defaults
++  FAIL    a launch configuration with only a type and a request gets the defaults
++            -> timed out waiting for the debug session
++               [no task ran]
++               [no debug session started]
++               [no terminal]
+   ok      a launch configuration can build and debug an executable
+   ok      an executable is debugged without cobcrun when useCobcrun is not given
+-  ok      arguments are passed to the program
+-  ok      environment variables are passed to the program
++  FAIL    arguments are passed to the program
++            -> timed out waiting for the debug session
++               [no task ran]
++               [no debug session started]
++               [no terminal]
++  FAIL    environment variables are passed to the program
++            -> timed out waiting for the debug session
++               [no task ran]
++               [no debug session started]
++               [no terminal]
+   BUG?    the program runs in a configured working directory
+-            -> timed out waiting for run/hello.out to be created
+-               [SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)]
+-               [started {"name":"cwd","type":"superbol-gdb","request":"launch","cwd":"$PROJECT/run","__configurationTarget":6,"gdbargs":["-q","--interpreter=mi2"],"preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"target":"$PROJECT/hello.cbl","arguments":"","group":[],"coverage":false,"gdbtty":false,"sourceDirs":[]}]
+-               [terminal "build module (debug)"]
+-  ok      Ctrl+F5 with a launch configuration runs the program
++            -> timed out waiting for the debug session
++               [no task ran]
++               [no debug session started]
++               [no terminal]
++  FAIL    Ctrl+F5 with a launch configuration runs the program
++            -> timed out waiting for hello.out to be created
++               [no task ran]
++               [no debug session started]
++               [no terminal]
+   BUG?    a launch configuration with a fixed target builds that target
+-            -> the program terminated instead of stopping
+-               [SuperBOL: build module (debug): cobc -m -ftraceall -g -A -O0 -A -U_FORTIFY_SOURCE -fformat=auto -std=default -ext cpy -ext cbl -ext cob ${relativeFile} -I . (exit code 0)]
+-               [started {"name":"hello","type":"superbol-gdb","request":"launch","target":"$PROJECT/hello.cbl","__configurationTarget":6,"gdbargs":["-q","--interpreter=mi2"],"preLaunchTask":"SuperBOL: build module (debug)","useCobcrun":true,"arguments":"","group":[],"coverage":false,"gdbtty":false,"sourceDirs":[]}]
+-               [terminal "build module (debug)"]
++            -> timed out waiting for the debug session
++               [no task ran]
++               [no debug session started]
++               [no terminal]
+   BUG?    F5 without a build task nor a built program ends the session
+             -> timed out waiting for the debug session
+                [no task ran]
+--- test/vscode_debugger/expected/session-lifecycle.expected
++++ _build/vscode-debug-transcripts/session-lifecycle.output
+@@ -1,12 +1,16 @@
+ Session lifecycle
+   ok      a program without breakpoints runs to completion
+-  ok      program output appears in the debug console
++  FAIL    program output appears in the debug console
++            -> program output: ""
+   ok      stopping the debugger ends the session
+-  ok      a module is run with cobcrun, and its breakpoints are hit
+-  ok      runtime errors are reported
+-  no bug  program output is shown as soon as it is printed
++  FAIL    a module is run with cobcrun, and its breakpoints are hit
++            -> DialogService: refused to show dialog in tests. Contents: DialogService: refused to show dialog in tests. Contents: Gdb_lwt__Gdb_commands.Error("$WORKDIR/modul/modul: Aucun fichier ou dossier de ce nom. (from file-exec-and-symbols \"$WORKDIR/modul/modul\")")
++  FAIL    runtime errors are reported
++            -> no mention of ITEM in the output or debug console
++  BUG?    program output is shown as soon as it is printed
++            -> program output when stopped on line 5: ""
+   BUG?    pausing a running program stops it at a COBOL statement
+-            -> paused at ?:0
++            -> paused at (unknown):0
+   BUG?    a runtime error stops the program at the faulty statement
+             -> the program terminated instead of stopping
+   BUG?    the debug console does not show gdb's internal messages
+--- test/vscode_debugger/expected/stepping.expected
++++ _build/vscode-debug-transcripts/stepping.output
+@@ -1,11 +1,19 @@
+ Stepping
+-  ok      step over walks the main paragraph without entering performed paragraphs
+-  ok      step over PERFORM ... TIMES skips all iterations
+-  ok      step into PERFORM enters the paragraph
+-  ok      step into a statement other than PERFORM steps over it
+-  ok      step out of nested paragraphs returns to the main paragraph
+-  ok      step out of a paragraph reached by breakpoint
+-  ok      step out of a paragraph performed THRU continues with the range
+-  ok      breakpoints interrupt step over
++  FAIL    step over walks the main paragraph without entering performed paragraphs
++            -> the program terminated instead of stopping
++  FAIL    step over PERFORM ... TIMES skips all iterations
++            -> after stepping over: expected 12, got 11
++  FAIL    step into PERFORM enters the paragraph
++            -> expected line 19 or 20, got 11
++  FAIL    step into a statement other than PERFORM steps over it
++            -> after stepping into DISPLAY: expected 10, got 20
++  FAIL    step out of nested paragraphs returns to the main paragraph
++            -> the program terminated instead of stopping
++  FAIL    step out of a paragraph reached by breakpoint
++            -> after stepping out: expected 11, got 20
++  FAIL    step out of a paragraph performed THRU continues with the range
++            -> the program terminated instead of stopping
++  FAIL    breakpoints interrupt step over
++            -> after stepping over: expected 23, got 11
+   ok      step over STOP RUN ends the session
+   ok      step out of the main paragraph ends the session
+--- test/vscode_debugger/expected/variables.expected
++++ _build/vscode-debug-transcripts/variables.output
+@@ -3,17 +3,18 @@
+   ok      alphanumeric items show their text
+   ok      values reflect the statements executed so far
+   BUG?    changing a numeric item stores the number, right-justified
+-            -> program output: "N=4200 NAME=ALICE   \n"
+-  ok      changing an alphanumeric item affects the rest of the execution
++            -> N cannot be changed
++  FAIL    changing an alphanumeric item affects the rest of the execution
++            -> NAME cannot be changed
+   BUG?    numeric DISPLAY items show a number, not their raw storage
+-            -> N shows "\"0005\""
++            -> N shows "\"0005\" group"
+   BUG?    signed decimal items show their sign and decimal point
+-            -> S (-12.5) shows "\"0125p\""
++            -> S (-12.5) shows "\"0125p\" group"
+   BUG?    binary (COMP) items show their numeric value
+-            -> C (77) shows "\"\\000\\000\\000M\""
++            -> C (77) shows "\"\\000\\000\\000M\" group"
+   BUG?    items are typed after their COBOL category
+             -> N is typed group, NAME is typed group
+   BUG?    group items expand into their subordinate items
+-            -> REC cannot be expanded (shows "\"042ABCD\"")
++            -> no variable REC-ID (have: size, value)
+   BUG?    tables expand into their elements
+-            -> TBL cannot be expanded (shows "\"000700\"")
++            -> TBL expands into: 6, "000700"
+--- test/vscode_debugger/expected/watch-expressions.expected
++++ _build/vscode-debug-transcripts/watch-expressions.output
+@@ -3,14 +3,14 @@
+   ok      watching an alphanumeric item shows its text
+   ok      watching an unknown name reports it cannot be evaluated
+   BUG?    watching a subordinate item shows its value
+-            -> REC-ID: expected 42, got "Failed to evaluate REC-ID"
++            -> REC-ID: expected 42, got "not available"
+   BUG?    watching a qualified item shows its value
+-            -> REC-ID OF REC: expected 42, got "Failed to evaluate REC-ID OF REC"
++            -> REC-ID OF REC: expected 42, got "not available"
+   BUG?    watching a table element shows its value
+-            -> ITEM (2): expected 7, got "Failed to evaluate ITEM (2)"
++            -> ITEM (2): expected 7, got "not available"
+   BUG?    watching a binary (COMP) item shows its value
+-            -> C: expected 77, got "Failed to evaluate C"
++            -> C: expected 77, got "\"\\000\\000\\000M\""
+   BUG?    watching an arithmetic expression computes it
+-            -> N + 1 (N = 5): expected 6, got "\"00051\""
++            -> N + 1 (N = 5): expected 6, got "not available"
+   BUG?    watching a numeric item shows a number, not its raw storage
+             -> N: got "\"0005\""
+Transcripts differ: use `make test-vscode-debug-promote' to accept them.

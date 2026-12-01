@@ -1,0 +1,132 @@
+(**************************************************************************)
+(*                                                                        *)
+(*                        SuperBOL OSS Studio                             *)
+(*                                                                        *)
+(*                                                                        *)
+(*  Copyright (c) 2026 OCamlPro SAS                                       *)
+(*                                                                        *)
+(*  All rights reserved.                                                  *)
+(*  This source code is licensed under the MIT license found in the       *)
+(*  LICENSE.md file in the root directory of this source tree.            *)
+(*                                                                        *)
+(*                                                                        *)
+(**************************************************************************)
+
+
+(** Commands of GDB/MI, sent to a {!Gdb_process.t}.
+
+    The promises of these commands are rejected with {!Error} when GDB replies
+    with an error. They stay pending if no reply comes, for instance if GDB
+    ends before replying. *)
+
+open Types
+
+(** Error reply of GDB to a command, or reply of an unexpected class. *)
+exception Error of string
+
+(** [interpreter_exec_console gdb command] runs a command of the CLI of GDB;
+    its output comes as console stream records. *)
+val interpreter_exec_console : Gdb_process.t -> string -> unit Lwt.t
+
+(** {2 Program} *)
+
+(** [load_program gdb ~cwd ?source_dirs ?env ?inferior_tty ?new_console
+    ?args program] sets GDB up to debug the executable [program], without
+    running it.
+
+    The program runs in the directory [cwd], with the variables of [env]
+    added to its environment, and with the arguments [args]. Its terminal is
+    [inferior_tty] ([/dev/null] by default), or a new console on Windows if
+    [new_console]. GDB looks for source files in [source_dirs]. *)
+val load_program
+  : Gdb_process.t
+  -> cwd:string
+  -> ?source_dirs:string list
+  -> ?env:(string * string) list
+  -> ?inferior_tty:string
+  -> ?new_console:bool
+  -> ?args:string
+  -> string
+  -> unit Lwt.t
+
+(** {2 Targets} *)
+
+val target_attach : Gdb_process.t -> int -> unit Lwt.t
+val target_select_remote : Gdb_process.t -> string -> unit Lwt.t
+val target_detach : Gdb_process.t -> unit Lwt.t
+
+(** {2 Execution} *)
+
+val exec_run : Gdb_process.t -> unit Lwt.t
+val exec_continue : Gdb_process.t -> unit Lwt.t
+val exec_next : Gdb_process.t -> unit Lwt.t
+val exec_step : Gdb_process.t -> unit Lwt.t
+val exec_finish : Gdb_process.t -> unit Lwt.t
+
+(** [exec_until gdb location] runs the program until it reaches
+    [location]. *)
+val exec_until : Gdb_process.t -> string -> unit Lwt.t
+
+val exec_interrupt : Gdb_process.t -> unit Lwt.t
+
+(** {2 Breakpoints} *)
+
+(** [break_insert gdb location] inserts a breakpoint, and returns its number.
+    [temporary] breakpoints are deleted when hit, [ignore_count] is the number
+    of hits to ignore, and [pending] (default [false]) allows breakpoints
+    whose location is not known yet, e.g. in a library loaded later. *)
+val break_insert
+  : Gdb_process.t
+  -> ?temporary:bool
+  -> ?ignore_count:int
+  -> ?condition:string
+  -> ?pending:bool
+  -> string
+  -> int Lwt.t
+
+val break_delete : Gdb_process.t -> int list -> unit Lwt.t
+
+(** {2 Threads and stack} *)
+
+val thread_info : Gdb_process.t -> thread list Lwt.t
+
+(** [stack_list_frames gdb ?thread ?max_level ()] lists the frames of the
+    stack of [thread] (the current one by default), up to [max_level]. *)
+val stack_list_frames
+  : Gdb_process.t
+  -> ?thread:int
+  -> ?max_level:int
+  -> unit
+  -> frame list Lwt.t
+
+(** Current frame *)
+val stack_info_frame : Gdb_process.t -> frame Lwt.t
+
+(** [stack_list_variables gdb ~thread ~frame] lists the names and values of
+    the variables of [frame] in [thread]. *)
+val stack_list_variables
+  : Gdb_process.t
+  -> thread:int
+  -> frame:int
+  -> (string * string) list Lwt.t
+
+(** {2 Data and symbols} *)
+
+(** [data_evaluate_expression gdb ?thread ?frame expression] returns the
+    value of [expression], in [frame] of [thread] if given. *)
+val data_evaluate_expression
+  : Gdb_process.t
+  -> ?thread:int
+  -> ?frame:int
+  -> string
+  -> string Lwt.t
+
+(* TODO: We should probably replace that with a cleaner API such as -var-assign *)
+(** [gdb_set_var gdb name value] assigns [value], a C expression, to the
+    variable [name] of the program. *)
+val gdb_set_var : Gdb_process.t -> string -> string -> unit Lwt.t
+
+(** [symbol_info_variables gdb ~name] lists the global variables whose name
+    matches the regular expression [name], with debug information, by
+    file. *)
+val symbol_info_variables : Gdb_process.t -> name:string -> file_symbols list Lwt.t

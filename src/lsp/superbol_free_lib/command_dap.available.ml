@@ -19,7 +19,7 @@ open EZCMD.TYPES
 let cmd =
   let sockaddr = ref None in
   EZCMD.sub "dap"
-    (fun () -> Superbol_dap_server.Server.run ?sockaddr:!sockaddr ())
+    (fun () -> Superbol_debug_server.Server.run ?sockaddr:!sockaddr ())
     ~doc:"run DAP server"
     ~args:[
       ["socket"],
