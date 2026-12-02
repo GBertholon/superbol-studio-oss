@@ -90,9 +90,8 @@ let setup term (kind : Custom_protocol.Terminal_option.t) target : unit Lwt.t =
       term.new_console <- true;
       Lwt.return ()
   | _ when Sys.win32 ->
-      raise
-        (Gdb_lwt.Commands.Error
-           "Only the external terminal is available on Windows")
+      Custom_protocol.raise_error ~kind:Invalid_configuration
+        "Only the external terminal is available on Windows"
   | _ -> (
       let disp_target =
         if String.length target > 50 then

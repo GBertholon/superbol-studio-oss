@@ -101,7 +101,6 @@ let on_event session ctx (event : event) =
   | Output (kind, output) -> on_output_event session kind output
 
 let on_gdb_exit (session : Session.t) _exit_code =
-  session.debug_ctx <- None;
   Terminal.close session.terminal;
   Debug_rpc.send_event session.client (module Terminated_event)
     (Terminated_event.Payload.make ())
