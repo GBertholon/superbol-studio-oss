@@ -15,6 +15,8 @@
 open EzCompat
 open Types
 
+exception Exited of Unix.process_status
+
 type t = {
   process : Lwt_process.process_full;
   mutable tok : int;
@@ -40,6 +42,12 @@ let read_lines ic f =
   loop ()
 
 let send_command gdb command =
+  (* NOTE: checking the process state and adding to [pending] must be atomic:
+     otherwise, the command could be sent after the rejection of [pending] *)
+  begin match gdb.process#state with
+    | Lwt_process.Running -> ()
+    | Lwt_process.Exited status -> raise (Exited status)
+  end;
   let reply, resolver = Lwt.wait () in
   gdb.tok <- gdb.tok + 1;
   gdb.pending <- IntMap.add gdb.tok resolver gdb.pending;
@@ -172,6 +180,13 @@ let spawn ~logger ~gdb_path =
       let%lwt () = Lwt.join [ stdout; stderr ] in
       push None;
       Lwt.return_unit);
+  Lwt.async (fun () ->
+      let%lwt status = process#status in
+      IntMap.iter
+        (fun _tok resolver -> Lwt.wakeup_later_exn resolver (Exited status))
+        gdb.pending;
+      gdb.pending <- IntMap.empty;
+      Lwt.return_unit);
   gdb
 
 let events gdb = gdb.events
@@ -179,11 +194,7 @@ let events gdb = gdb.events
 let wait gdb = gdb.process#status
 
 let exit gdb =
-  (* GDB may end before its reply [^exit] is read: it is not waited for. *)
-  Lwt.dont_wait
-    (fun () ->
-       let%lwt _reply = send_command gdb "gdb-exit" in
-       Lwt.return_unit)
-    (fun exn ->
-       Log.warn gdb.logger (fun k -> k "gdb-exit failed: %s" (Printexc.to_string exn)));
-  wait gdb
+  (* GDB process may die before its reply [^exit] is read *)
+  match%lwt send_command gdb "gdb-exit" with
+  | _ -> gdb.process#status
+  | exception (Exited exit_status) -> Lwt.return exit_status
