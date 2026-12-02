@@ -17,6 +17,10 @@ open Types
 (** A running GDB process *)
 type t
 
+(** Raised by commands sent to a GDB that exits (or crashes) before
+    replying, with the exit status of GDB. *)
+exception Exited of Unix.process_status
+
 (** [spawn ~gdb_path] starts a GDB process and setups it for use with this library. *)
 val spawn: logger:Log.t -> gdb_path:string -> t
 
