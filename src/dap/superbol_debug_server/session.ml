@@ -55,14 +55,18 @@ let create client =
     show_details = true;
   }
 
-(* [f ctx], or raises [Error] if GDB is not started *)
+(* [f ctx], or fails with a [Not_started] error if GDB is not started *)
 let with_debug_ctx session f =
   match session.debug_ctx with
   | Some ctx -> f ctx
-  | None -> raise (Gdb_lwt.Commands.Error "Child process not started")
+  | None ->
+      Custom_protocol.raise_error ~kind:Not_started
+        "The debugger is not started"
 
-(* [f ctx], or raises [Error] if GDB is not started *)
+(* [f gdb], or fails with a [Not_started] error if GDB is not started *)
 let with_gdb session f =
   match session.debug_ctx with
   | Some ctx -> f ctx.gdb
-  | None -> raise (Gdb_lwt.Commands.Error "Child process not started")
+  | None ->
+      Custom_protocol.raise_error ~kind:Not_started
+        "The debugger is not started"

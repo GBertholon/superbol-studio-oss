@@ -18,19 +18,13 @@ open Cobol_debugger.Types
 open Debug_protocol
 open Custom_protocol
 
-let error ~id fmt =
-  Format.kasprintf
-    (fun s ->
-       let msg = Message.make ~id ~format:s ~show_user:(Some true) () in
-       raise (Debug_rpc.Error_with_message msg))
-    fmt
 
 (* [spawn_gdb session ...] starts GDB, and sets it up to debug the COBOL
    program [target] *)
 let spawn_gdb (session : Session.t) ~cwd ~env ~target ?target_args
     ~cobol_modules ~source_dirs ~cobcrun ~terminal () =
   if not (Sys.file_exists cwd) then
-    raise (Gdb_lwt.Commands.Error "cwd does not exist");
+    raise_error ~kind:Invalid_working_dir "The requested working directory (%s) does not exist" cwd;
   let%lwt () =
     match target_args with
     | Some _ -> Terminal.setup session.terminal terminal target
@@ -109,7 +103,7 @@ let handle_attach (session : Session.t) (args : Attach_command.Arguments.t) =
       k "Attach arguments: %a" Attach_command.Arguments.pp args);
   let attach_target = match args.pid with None -> args.pid | a -> a in
   if Option.is_none attach_target then
-    error ~id:100
+    raise_error ~kind:Missing_attach_target
       "Failed to start MI Debugger: PID or remote-debugger argument required"
   else
     let cwd = Option.value ~default:(Filename.dirname args.target) args.cwd in
@@ -146,10 +140,11 @@ let handle_disconnect (session : Session.t)
   | Some ctx ->
       let%lwt () =
         if session.attached then
-          try%lwt Gdb_lwt.Commands.target_detach ctx.gdb
-          with Gdb_lwt.Commands.Error msg ->
-            Log.warn session (fun k -> k "Failed to detach: %s" msg);
-            Lwt.return_unit
+          try%lwt Gdb_lwt.Commands.target_detach ctx.gdb with
+          | Gdb_lwt.Commands.Error msg ->
+              Log.warn session (fun k -> k "Failed to detach: %s" msg);
+              Lwt.return_unit
+          | Gdb_lwt.Process.Exited _ -> Lwt.return_unit
         else Lwt.return_unit
       in
       let%lwt _status = Gdb_lwt.Process.exit ctx.gdb in
@@ -490,7 +485,7 @@ let handle_configuration_done (session : Session.t)
 let handle_set_variable (session : Session.t)
     (args : Set_variable_command.Arguments.t) =
   if session.show_details && args.name <> "value" then
-    error ~id:14 "%s cannot be changed" args.name
+    raise_error ~kind:Variable_not_settable "%s cannot be changed" args.name
   else
     let%lwt invalidated_areas =
       Session.with_debug_ctx session (fun ctx ->
@@ -559,7 +554,16 @@ let handle_set_variable (session : Session.t)
 
 let setup (session : Session.t) =
   let set_handler m h =
-    Debug_rpc.set_command_handler session.client m (h session) in
+    Debug_rpc.set_command_handler session.client m (fun args ->
+        (* Requests pending after the end of the debugger are reported as cancelled,
+           which clients do not show *)
+        try%lwt h session args with
+        | Gdb_lwt.Process.Exited _ -> Lwt.fail Lwt.Canceled
+        | Gdb_lwt.Commands.Error format ->
+            Lwt.fail
+              (Debug_rpc.Error_with_message
+                 (Message.make ~kind:Gdb_error ~format ())))
+  in
   set_handler (module Launch_command) handle_launch;
   set_handler (module Attach_command) handle_attach;
   set_handler (module Disconnect_command) handle_disconnect;
@@ -585,5 +589,4 @@ let setup (session : Session.t) =
       ~supports_configuration_done_request:(Some true)
       ~supports_set_variable:(Some true)
   in
-  Debug_rpc.set_command_handler session.client (module Initialize_command)
-    (fun _ -> Lwt.return capabilities)
+  set_handler (module Initialize_command) (fun _ _ -> Lwt.return capabilities)

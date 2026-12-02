@@ -17,6 +17,40 @@
     implementation-specific part (i.e. the launch.json configuration of the
     VS Code extension).  Meant to be opened after [Debug_protocol]. *)
 
+(** Messages of the errors sent to the client *)
+module Message = struct
+  include Debug_protocol.Message
+
+  (** Kinds of errors, each with its own message identifier *)
+  type kind =
+    | Invalid_configuration  (** Invalid launch or attach arguments *)
+    | Missing_attach_target  (** An attach request without a process *)
+    | Invalid_working_dir  (** The requested working directory does not exist *)
+    | Gdb_error  (** Error reported by GDB *)
+    | Not_started  (** A request that needs a launched debugger before launch *)
+    | Variable_not_settable  (** A variable cannot be changed *)
+
+  let make ~kind =
+    let id =
+      match kind with
+      | Invalid_configuration -> 100
+      | Missing_attach_target -> 101
+      | Invalid_working_dir -> 102
+      | Gdb_error -> 200
+      | Not_started -> 201
+      | Variable_not_settable -> 301
+    in
+    make ~id ~show_user:(Some true)
+end
+
+(** [raise_error ~kind fmt] raises the error message [fmt], of kind [kind], to be
+    sent to the client as the response to the current request *)
+let raise_error ~kind fmt =
+  Format.kasprintf
+    (fun format ->
+       raise (Debug_rpc.Error_with_message (Message.make ~kind ~format ())))
+    fmt
+
 (* [camel_case "use_cobcrun" = "useCobcrun"]; leading underscores are kept
    ([camel_case "__restart" = "__restart"]). *)
 let camel_case name =
@@ -59,7 +93,7 @@ let decode_or_fail of_yojson json =
       in
       let format = "Invalid debug configuration: " ^ problem in
       let msg =
-        Debug_protocol.Message.make ~id:101 ~format ~show_user:(Some true) ()
+        Message.make ~kind:Invalid_configuration ~format ()
       in
       raise (Debug_rpc.Error_with_message msg)
 
