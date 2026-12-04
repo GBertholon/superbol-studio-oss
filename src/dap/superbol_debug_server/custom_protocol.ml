@@ -179,8 +179,8 @@ module Attach_command = struct
   module Arguments = struct
     type t = {
       __restart : Debug_protocol.Any.t option; [@default None] [@opaque]
-      pid : string option; [@default None]
-      remote_debugger : string option; [@key "remoteDebugger"] [@default None]
+      pid : int option; [@default None]
+      gdb_server_address : string option; [@key "gdbServerAddress"] [@default None]
       target : string;
       arguments : string;
       cwd : string option; [@default None]

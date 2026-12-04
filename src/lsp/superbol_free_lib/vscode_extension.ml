@@ -226,13 +226,16 @@ let debuggers =
                                         "default": false
                                 },
                                 "pid": {
-                                        "type": "string",
-                                        "description": "PID of the executable",
+                                        "type": [
+                                                "integer",
+                                                "string"
+                                        ],
+                                        "markdownDescription": "PID of the process to attach to; asked at each session if absent, unless `gdbServerAddress` is given",
                                         "default": null
                                 },
-                                "remoteDebugger": {
+                                "gdbServerAddress": {
                                         "type": "string",
-                                        "description": "GDB Server host:port",
+                                        "markdownDescription": "Address (`host:port`) of a `gdbserver` to connect to, instead of attaching to a local process",
                                         "default": null
                                 },
                                 "useCobcrun": {
@@ -276,7 +279,6 @@ let debuggers =
                                         "name": "${2:SuperBOL: debug (attach local)}",
                                         "type": "superbol-gdb",
                                         "request": "attach",
-                                        "pid": "${3:0}",
                                         "target": "$${_:{file}}",
                                         "cwd": "$${_:{workspaceFolder}}"
                                 }
@@ -288,7 +290,7 @@ let debuggers =
                                         "name": "${2:SuperBOL: debug (attach remote)}",
                                         "type": "superbol-gdb",
                                         "request": "attach",
-                                        "remoteDebugger": "${3:host:port}",
+                                        "gdbServerAddress": "${3:host:port}",
                                         "target": "$${_:{file}}",
                                         "cwd": "$${_:{workspaceFolder}}"
                                 }

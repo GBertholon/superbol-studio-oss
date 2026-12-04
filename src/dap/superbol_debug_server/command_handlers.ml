@@ -18,10 +18,9 @@ open Cobol_debugger.Types
 open Debug_protocol
 open Custom_protocol
 
-
 (* [spawn_gdb session ...] starts GDB, and sets it up to debug the COBOL
    program [target] *)
-let spawn_gdb (session : Session.t) ~cwd ~env ~target ?target_args
+let spawn_gdb (session : Session.t) ~debuggee_kind ~cwd ~env ~target ?target_args
     ~cobol_modules ~source_dirs ~cobcrun ~terminal () =
   if not (Sys.file_exists cwd) then
     raise_error ~kind:Invalid_working_dir "The requested working directory (%s) does not exist" cwd;
@@ -58,18 +57,15 @@ let spawn_gdb (session : Session.t) ~cwd ~env ~target ?target_args
     Gdb_lwt.Process.spawn ~gdb_path:"gdb" ~logger:(Log.gdb_logger session)
   in
   let ctx =
-    Cobol_debugger.Context.create ~gdb ~map ~logger:(Log.cobol_logger session)
+    Cobol_debugger.Context.create ~gdb ~debuggee_kind ~map
+      ~logger:(Log.cobol_logger session)
   in
   session.debug_ctx <- Some ctx;
   Event_handlers.setup session ctx;
-  Gdb_lwt.Commands.load_program gdb ~cwd ~source_dirs:map.source_dirs ~env
-    ?inferior_tty:(Option.map (Filename.concat "/dev") session.terminal.tty_name)
-    ~new_console:session.terminal.new_console ?args program
-
-(* Runs the program in GDB *)
-let run_program (session : Session.t) =
-  let%lwt () = Session.with_gdb session Gdb_lwt.Commands.exec_run in
-  Terminal.clear session.terminal
+  let%lwt () = Gdb_lwt.Commands.load_program gdb ~cwd ~source_dirs:map.source_dirs ~env
+      ?inferior_tty:(Option.map (Filename.concat "/dev") session.terminal.tty_name)
+      ~new_console:session.terminal.new_console ?args program in
+  Lwt.return ctx
 
 let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
   session.verbose <- args.verbose;
@@ -88,8 +84,8 @@ let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
       let target = Filename.remove_extension target in
       if Sys.win32 then target ^ ".exe" else target
   in
-  let%lwt () =
-    spawn_gdb session ~cwd ~env:args.env ~target
+  let%lwt _ =
+    spawn_gdb session ~debuggee_kind:Launched ~cwd ~env:args.env ~target
       ~target_args:args.arguments ~cobol_modules:(args.target :: args.group)
       ~source_dirs:args.source_dirs ~cobcrun ~terminal:args.terminal ()
   in
@@ -101,51 +97,43 @@ let handle_attach (session : Session.t) (args : Attach_command.Arguments.t) =
   session.verbose <- args.verbose;
   Log.debug session (fun k ->
       k "Attach arguments: %a" Attach_command.Arguments.pp args);
-  let attach_target = match args.pid with None -> args.pid | a -> a in
-  if Option.is_none attach_target then
-    raise_error ~kind:Missing_attach_target
-      "Failed to start MI Debugger: PID or remote-debugger argument required"
-  else
-    let cwd = Option.value ~default:(Filename.dirname args.target) args.cwd in
-    let cobcrun = if args.use_cobcrun then Some args.cobcrun_path else None in
-    let target =
-      (* TODO: why file name is different between load and attach ?*)
-      if Filename.is_relative args.target then Filename.concat cwd args.target
-      else args.target
-    in
-    (* TODO: how about .exe under Windows ? *)
-    let%lwt () =
-      spawn_gdb session ~cwd ~env:args.env ~target
-        ~cobol_modules:(args.target :: args.group)
-        ~source_dirs:args.source_dirs ~cobcrun
-        ~terminal:No_terminal ()
-    in
-    let%lwt () =
-      Debug_rpc.send_event session.client (module Initialized_event) ()
-    in
-    (* TODO: attach to [attach_target], rather than running the program *)
-    let%lwt () = run_program session in
-    session.need_continue <- true;
-    (* TODO: not sure should be here *)
-    session.attached <- true;
-    (* TODO: review this *)
-    (* TODO: handle crash *)
-    Lwt.return_unit
+  let cwd = Option.value ~default:(Filename.dirname args.target) args.cwd in
+  let cobcrun = if args.use_cobcrun then Some args.cobcrun_path else None in
+  let target =
+    (* TODO: why file name is different between load and attach ?*)
+    if Filename.is_relative args.target then Filename.concat cwd args.target
+    else args.target
+  in
+  (* TODO: how about .exe under Windows ? *)
+  let%lwt ctx =
+    spawn_gdb session ~debuggee_kind:Attached ~cwd ~env:args.env ~target
+      ~cobol_modules:(args.target :: args.group)
+      ~source_dirs:args.source_dirs ~cobcrun ~terminal:No_terminal ()
+  in
+  let%lwt () = match args.pid, args.gdb_server_address with
+    | Some pid, _ -> Gdb_lwt.Commands.target_attach ctx.gdb pid
+    | None, Some address ->
+        Gdb_lwt.Commands.target_select_remote ctx.gdb address
+    | None, None ->
+        raise_error ~kind:Missing_attach_target
+          "A \"pid\" or a \"gdbServerAddress\" is required to attach"
+  in
+  Debug_rpc.send_event session.client (module Initialized_event) ()
 
-(* NOTE: [session.debug_ctx] is [None] if launching GDB failed *)
 let handle_disconnect (session : Session.t)
     (_args : Disconnect_command.Arguments.t) =
   match session.debug_ctx with
   | None -> Lwt.return_unit
   | Some ctx ->
       let%lwt () =
-        if session.attached then
-          try%lwt Gdb_lwt.Commands.target_detach ctx.gdb with
-          | Gdb_lwt.Commands.Error msg ->
-              Log.warn session (fun k -> k "Failed to detach: %s" msg);
-              Lwt.return_unit
-          | Gdb_lwt.Process.Exited _ -> Lwt.return_unit
-        else Lwt.return_unit
+        match ctx.debuggee_kind with
+        | Attached -> (
+            try%lwt Gdb_lwt.Commands.target_detach ctx.gdb with
+            | Gdb_lwt.Commands.Error msg ->
+                Log.warn session (fun k -> k "Failed to detach: %s" msg);
+                Lwt.return_unit
+            | Gdb_lwt.Process.Exited _ -> Lwt.return_unit)
+        | Launched -> Lwt.return_unit
       in
       let%lwt _status = Gdb_lwt.Process.exit ctx.gdb in
       Lwt.return_unit
@@ -468,19 +456,11 @@ let handle_goto _session (_args : Goto_command.Arguments.t) =
 
 let handle_configuration_done (session : Session.t)
     (_args : Configuration_done_command.Arguments.t) =
-  if session.need_continue then begin
-    (* attached *)
-    session.need_continue <- false;
-    let%lwt () = Session.with_debug_ctx session Cobol_debugger.Execution.continue in
-    Lwt.return_unit
-  end else if not session.started then begin
-    (* launched: breakpoints are set by now *)
-    (* TODO: handle GDB crash *)
-    let%lwt () = run_program session in
-    session.started <- true;
-    Lwt.return_unit
-  end else
-    Lwt.return_unit
+  Session.with_debug_ctx session (fun ctx ->
+      if ctx.started then Lwt.return_unit
+      else
+        let%lwt () = Cobol_debugger.Execution.start ctx in
+        Terminal.clear session.terminal)
 
 let handle_set_variable (session : Session.t)
     (args : Set_variable_command.Arguments.t) =

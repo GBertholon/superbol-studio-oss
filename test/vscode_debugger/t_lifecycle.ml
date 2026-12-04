@@ -84,6 +84,25 @@ let suite = { suite = "Session lifecycle"; tests = [
       let* _ = start ctx "hello.cbl" ~bps:[bp "hello.cbl" 4] in
       to_end "stop");
 
+  expected "attaching to a running program hits its breakpoints, and detaching lets it run"
+    loop (fun ctx ->
+      let proc =
+        Node.ChildProcess.spawn_process (path ctx "loop") [||]
+          ~options:(Node.ChildProcess.Options.create ~cwd:ctx.dir ~stdio:"ignore" ()) ()
+      in
+      let exited = ref false in
+      Node.ChildProcess.on proc (`Exit (fun ~code:_ ?signal:_ () -> exited := true));
+      diagnose "[attaching needs ptrace permissions: see /proc/sys/kernel/yama/ptrace_scope]";
+      let result =
+        let* () =
+          attach ctx "loop.cbl" ~pid:(Node.ChildProcess.get_pid proc) ~bps:[bp "loop.cbl" 9] in
+        let* s = next_stop () in
+        let* () = expect_int ~what:"stop" 9 (line_of s) in
+        let* () = Promise.map Result.ok (stop_debugging ()) in
+        let* () = Promise.map Result.ok (sleep 500) in
+        check (not !exited) "the program ended when the debugger detached" in
+      Promise.map (fun r -> Node.ChildProcess.kill proc (); r) result);
+
   expected "a module is run with cobcrun, and its breakpoints are hit" modul (fun ctx ->
       let* s = start ctx "modul.cbl" ~bps:[bp "modul.cbl" 4] in
       expect_int ~what:"stop" 4 (line_of s));

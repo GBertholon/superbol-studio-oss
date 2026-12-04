@@ -59,6 +59,13 @@ let resume (ctx : Context.t) =
   | Step_into -> step_into ctx
   | Step_out -> step_out ctx
 
+(* Runs the launched program, or resumes the attached one *)
+let start (ctx : Context.t) =
+  ctx.started <- true;
+  match ctx.debuggee_kind with
+  | Launched -> Gdb_lwt.Commands.exec_run ctx.gdb
+  | Attached -> continue ctx (* TODO: Maybe step to the next COBOL instruction instead? *)
+
 (* [on_stopped ctx ~reason ~frame] is [true] if the stop is to be shown to
    the user. Otherwise the program has been resumed: it stopped in C code
    without COBOL line, or on a library event. *)
@@ -67,6 +74,9 @@ let on_stopped (ctx : Context.t) ~reason ~frame =
   let line = Option.value ~default:(-1) frame.line in
   let has_line_cobol = Source_map.has_line_cobol ctx.map file line in
   match reason with
+  | _ when not ctx.started ->
+      (* We get a stop event before configuration is over on attach: hide it *)
+      Lwt.return false
   | Signal_received | Exited_normally | Exited _ -> Lwt.return true
   | Breakpoint_hit _ | Location_reached | End_stepping_range | Function_finished
     when has_line_cobol ->
