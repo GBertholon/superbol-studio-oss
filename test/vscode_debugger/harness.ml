@@ -398,6 +398,20 @@ let start ?group ?bps ctx target : stop res =
   let* () = launch ?group ?bps ctx target in
   next_stop ()
 
+(** Starts debugging the running process [pid] of the program built from
+    [target] (a source file in [ctx]), with the given breakpoints. *)
+let attach ?(bps = []) ctx ~pid target : unit res =
+  let open Syntax in
+  add_breakpoints ctx bps;
+  let config =
+    Vscode.DebugConfiguration.create () ~type_:debug_type ~request:"attach"
+      ~name:"debugger test"
+      ~properties:[ "target", [%js.of: string] (path ctx target);
+                    "cwd", [%js.of: string] ctx.dir;
+                    "pid", [%js.of: int] pid ] in
+  let* started = catch (Debug.startDebugging None config) in
+  check started "could not start debugging"
+
 let command name =
   catch (Vscode.Commands.executeCommand ~args:[] ~command:("workbench.action.debug." ^ name))
   |> Promise.map (Result.map ignore)

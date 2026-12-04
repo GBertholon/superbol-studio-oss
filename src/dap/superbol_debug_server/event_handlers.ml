@@ -33,7 +33,7 @@ let send_stopped_event (session : Session.t) gdb ~reason ~thread_id =
   let send reason ?all_threads_stopped () =
     Debug_rpc.send_event session.client (module Stopped_event)
       (Stopped_event.Payload.make ~reason ?all_threads_stopped
-         ~thread_id:(Some thread_id) ())
+         ~thread_id ())
   in
   match reason with
   | Breakpoint_hit _ | Location_reached | End_stepping_range
@@ -47,7 +47,6 @@ let send_stopped_event (session : Session.t) gdb ~reason ~thread_id =
 
 let on_stopped_event session (ctx : Cobol_debugger.Context.t) ~reason
     ~thread_id ~frame =
-  let thread_id = Option.value ~default:0 thread_id in
   match%lwt Cobol_debugger.Execution.on_stopped ctx ~reason ~frame with
   | true -> send_stopped_event session ctx.gdb ~reason ~thread_id
   | false -> Lwt.return_unit

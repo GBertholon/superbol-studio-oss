@@ -43,14 +43,14 @@ module GdbDebugConfiguration = struct
 
   (* NOTE: name, type and request are mandatory in launch.json,
            but will be undefined if launch.json is absent *)
-  include
-    [%js:
+  include [%js:
     val name: t -> string or_undefined [@@js.get]
     val type_: t -> string or_undefined [@@js.get]
     val request: t -> string or_undefined [@@js.get]
     val preLaunchTask: t -> string or_undefined [@@js.get]
-    val pid : t -> string or_undefined [@@js.get]
-    val remoteDebugger : t -> string or_undefined [@@js.get]
+    (* PID can be a string before its decoded as an int *)
+    val pid : t -> Ojs.t or_undefined [@@js.get]
+    val gdbServerAddress : t -> string or_undefined [@@js.get]
     val target : t -> string or_undefined [@@js.get]
     val arguments : t -> string or_undefined [@@js.get]
     val cwd : t -> string or_undefined [@@js.get]
@@ -66,8 +66,8 @@ module GdbDebugConfiguration = struct
     val set_type: t -> string -> unit [@@js.set]
     val set_request: t -> string -> unit [@@js.set]
     val set_preLaunchTask: t -> string or_undefined -> unit [@@js.set]
-    val set_pid : t -> string or_undefined -> unit [@@js.set]
-    val set_remoteDebugger : t -> string or_undefined -> unit [@@js.set]
+    val set_pid : t -> int or_undefined -> unit [@@js.set]
+    val set_gdbServerAddress : t -> string or_undefined -> unit [@@js.set]
     val set_target : t -> string or_undefined -> unit [@@js.set]
     val set_arguments : t -> string or_undefined -> unit [@@js.set]
     val set_cwd : t -> string or_undefined -> unit [@@js.set]
@@ -80,8 +80,8 @@ module GdbDebugConfiguration = struct
     val set_sourceDirs : t -> string maybe_list -> unit [@@js.set]
 
     val create :
-         name:string -> type_:string -> request:string
-      -> ?preLaunchTask:string -> ?pid:string -> ?remoteDebugger:string
+      name:string -> type_:string -> request:string
+      -> ?preLaunchTask:string -> ?gdbServerAddress:string
       -> ?target:string -> ?arguments:string -> ?cwd:string
       -> ?group:string list -> ?env:string Interop.Dict.t -> ?verbose:bool
       -> ?terminal:bool -> ?useCobcrun:bool -> ?cobcrunPath:string
@@ -125,7 +125,6 @@ module GdbConfigurationProvider = struct
             ~name:"SuperBOL: debug (attach local)"
             ~type_:"superbol-gdb"
             ~request:"attach"
-            ~pid:"${input:pid}"
             ~target:"${file}"
             ~cwd: "${workspaceFolder}" ()
         in
@@ -133,7 +132,6 @@ module GdbConfigurationProvider = struct
             ~name:"SuperBOL: debug (attach local module)"
             ~type_:"superbol-gdb"
             ~request:"attach"
-            ~pid:"${input:pid}"
             ~target:"${file}"
             ~cwd: "${workspaceFolder}"
             ~useCobcrun:true ()
@@ -142,7 +140,7 @@ module GdbConfigurationProvider = struct
             ~name:"SuperBOL: debug (attach remote)"
             ~type_:"superbol-gdb"
             ~request:"attach"
-            ~remoteDebugger:"${input:remoteDebugger}"
+            ~gdbServerAddress:"host:port"
             ~target:"${file}"
             ~cwd: "${workspaceFolder}" ()
         in
@@ -150,7 +148,7 @@ module GdbConfigurationProvider = struct
             ~name:"SuperBOL: debug (attach remote module)"
             ~type_:"superbol-gdb"
             ~request:"attach"
-            ~remoteDebugger:"${input:remoteDebugger}"
+            ~gdbServerAddress:"host:port"
             ~target:"${file}"
             ~cwd: "${workspaceFolder}"
             ~useCobcrun:true ()
@@ -166,7 +164,7 @@ module GdbConfigurationProvider = struct
      selected by the user (from his launch.json file), or has
      all its fields undefined if no launch.json file is present.
      IMPORTANT: this should replace any "None" with suitable defaults
-     (except for preLaunchTask, pid, remoteDebugger and cwd), as this
+     (except for preLaunchTask, pid, gdbServerAddress and cwd), as this
      makes GdbLaunchArguments and GdbAttachArguments easier to
      define and use *)
   let resolveDebugConfiguration
@@ -226,11 +224,51 @@ module GdbConfigurationProvider = struct
         Promise.return (Some (config))) |>
     wrapPromise
 
+  let resolveDebugConfigurationWithSubstitutedVariables
+      ~folder:_workspaceFolder ~debugConfiguration:config ?token:_ () :
+    DebugConfiguration.t ProviderResult.t =
+    let open GdbDebugConfiguration in
+    let open Promise.Syntax in
+    match pid config with
+    | Some pid when Ojs.type_of pid = "string" ->
+        let pid = Ojs.string_of_js pid in
+        begin match int_of_string_opt pid with
+          | Some pid ->
+              set_pid config (Some pid);
+              `Value (Some config)
+          | None ->
+              `Promise (
+                let+ _ = Window.showErrorMessage ~message:("Invalid PID: " ^ pid) () in
+                None
+              )
+        end
+    | Some _ -> `Value (Some config)
+    | None
+      when request config = Some "attach" && gdbServerAddress config = None ->
+        let validateInput ~value =
+          Promise.return
+            (match int_of_string_opt value with
+             | Some _ -> None
+             | None -> Some "Invalid PID")
+        in
+        `Promise (
+          let+ pid = Window.showInputBox ()
+              ~options:(InputBoxOptions.create ()
+                          ~prompt:"PID of the process to attach to"
+                          ~validateInput) in
+          let pid = Option.bind pid int_of_string_opt in
+          Option.map (fun pid ->
+              set_pid config (Some pid);
+              config
+            ) pid
+        )
+    | None -> `Value (Some config)
+
   let create () =
     DebugConfigurationProvider.create
       ~provideDebugConfigurations
       ~resolveDebugConfiguration
-      ~resolveDebugConfigurationWithSubstitutedVariables:resolveDebugConfiguration
+      ~resolveDebugConfigurationWithSubstitutedVariables
 
 end
 

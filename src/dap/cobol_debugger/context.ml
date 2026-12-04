@@ -14,6 +14,10 @@
 
 open Types
 
+type debuggee_kind =
+  | Launched  (* GDB runs the program, and kills it when it exits *)
+  | Attached  (* GDB attached to a running program, and detaches at exit *)
+
 (* Commands that resume the program, at the COBOL level *)
 type step = Continue | Step_over | Step_into | Step_out
 
@@ -21,6 +25,8 @@ type step = Continue | Step_over | Step_into | Step_out
 type t = {
   gdb : Gdb_lwt.Process.t;
   logger : Log.t;
+  debuggee_kind : debuggee_kind;
+  mutable started : bool;
   mutable map : Source_map.t;
   (* Breakpoints inserted in GDB, with their GDB number *)
   mutable breakpoints : int Breakpoint.Map.t;
@@ -33,10 +39,12 @@ type t = {
   mutable last_step : step;
 }
 
-let create ~gdb ~logger ~map =
+let create ~gdb ~logger ~debuggee_kind ~map =
   {
     gdb;
     logger;
+    debuggee_kind;
+    started = false;
     map;
     breakpoints = Breakpoint.Map.empty;
     pending_breakpoints = Breakpoint.Set.empty;

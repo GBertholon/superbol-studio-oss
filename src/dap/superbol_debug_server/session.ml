@@ -32,9 +32,6 @@ type t = {
   mutable no_debug : bool;
   terminal : Terminal.t;
   show_details : bool;
-  mutable started : bool;
-  mutable need_continue : bool;
-  mutable attached : bool;
   variable_handles : (int_or_string * var_cat) Handles.t;
   mutable global_variables : Types.Debugger_variable.t list Lwt.t IntMap.t;
 }
@@ -47,9 +44,6 @@ let create client =
     debug_ctx = None;
     no_debug = false;
     terminal = Terminal.create ();
-    started = false;
-    need_continue = false;
-    attached = false;
     variable_handles = Handles.create Handles.var_handles_start;
     global_variables = IntMap.empty;
     show_details = true;

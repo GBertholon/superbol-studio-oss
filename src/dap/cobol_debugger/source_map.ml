@@ -154,7 +154,7 @@ let rec create cwd cob_files source_dirs =
   let source_dirs =
     List.filter_map
       (fun sd ->
-         let sd = Unix.realpath (cwd // sd) in
+         let sd = if Filename.is_relative sd then cwd // sd else sd in
          if Sys.file_exists sd then
            Some (normalize_existing_filename (Unix.realpath sd))
          else None)
