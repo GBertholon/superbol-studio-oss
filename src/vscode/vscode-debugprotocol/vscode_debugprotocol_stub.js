@@ -1,1 +1,0 @@
-globalThis.debugprotocol = "@vscode/debugprotocol"

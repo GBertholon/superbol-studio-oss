@@ -16,6 +16,7 @@
     VS Code commands, and observing them through a debug adapter tracker. *)
 
 open Vscode_debug
+open Debug_protocol
 
 let debug_type = "superbol-gdb"
 let extension_id = "OCamlPro.SuperBOL"
@@ -29,8 +30,6 @@ let sleep ms = Promise.make (fun ~resolve ~reject:_ -> ignore (Node.setTimeout r
 
 (** Outcome of a test step: failures are values, not exceptions. *)
 type 'a res = ('a, string) result Promise.t
-
-module Syntax = Promise.Result.Syntax
 
 let ok x : _ res = Promise.return (Ok x)
 let error fmt = Printf.ksprintf (fun s -> Promise.return (Error s)) fmt
@@ -113,7 +112,9 @@ let add_to_transcript fmt =
     without asserting what it should do, and let the comparison with the
     expected transcript catch changes. *)
 let note fmt =
-  Printf.ksprintf (fun s -> log "            | %s" s; add_to_transcript "            | %s" s) fmt
+  Printf.ksprintf (fun s ->
+      log "            | %s" s;
+      add_to_transcript "            | %s" s) fmt
 
 (** Details of the outcome of the running test that only go to the log, as
     they vary from one run or machine to the next (see {!diagnose}). *)
@@ -162,7 +163,9 @@ let build p ~workdir : ctx res =
   | None ->
       let dir = Node.Path.join [ workdir; p.name ] in
       Node.Fs.mkdirSync dir ~recursive:true;
-      List.iter (fun (file, text) -> Node.Fs.writeFileSync (Node.Path.join [ dir; file ]) text)
+      List.iter
+        (fun (file, text) ->
+           Node.Fs.writeFileSync (Node.Path.join [ dir; file ]) text)
         p.sources;
       let args = Array.of_list (p.cobc_args @ List.map fst p.sources) in
       Node.ChildProcess.spawn "cobc" args
@@ -176,24 +179,27 @@ let build p ~workdir : ctx res =
 
 (* --- Recording debug sessions ------------------------------------------ *)
 
-type frame =
-  {
-    frame_id: int;
-    frame_name: string;
-    line: int;
-    file: string option;                (** base name *)
-  }
-
+(** A stop of the program, with the call stack VS Code fetched for it *)
 type stop =
   {
-    reason: string;
-    thread_id: int;
-    frames: frame list;                 (** at least the top one *)
+    event: Stopped_event.Payload.t;
+    frames: Stack_frame.t list;         (** at least the top one *)
   }
 
 (** Line of the top frame. *)
 let line_of stop = match stop.frames with f :: _ -> f.line | [] -> 0
-let file_of stop = match stop.frames with f :: _ -> f.file | [] -> None
+
+(** Base name of the source file of [frame]. *)
+let frame_file (frame : Stack_frame.t) =
+  match frame.source with
+  | Some { path = Some path; _ } -> Some (Node.Path.basename path)
+  | _ -> None
+
+(** Base name of the source file of the top frame. *)
+let file_of stop = match stop.frames with f :: _ -> frame_file f | [] -> None
+
+(** Thread that stopped. *)
+let thread_of stop = Option.value stop.event.thread_id ~default:1
 
 type event =
   | Stopped of stop
@@ -216,59 +222,55 @@ let console_output () = Buffer.contents console_buf
 (* A stop is only recorded once VS Code has fetched the corresponding stack
    trace, as debug commands act on the thread VS Code focuses at that
    point. *)
-let pending_stop : (string * int) option ref = ref None
+let pending_stop : Stopped_event.Payload.t option ref = ref None
 
 (* Number of breakpoint updates the adapter has answered. *)
 let breakpoint_updates = ref 0
 
-let reason_name : DebugProtocol.StoppedEvent.reason -> string = function
-  | Step -> "step"
-  | Breakpoint -> "breakpoint"
-  | Exception -> "exception"
-  | Pause -> "pause"
-  | Entry -> "entry"
-  | Goto -> "goto"
-  | FunctionBreakpoint -> "function breakpoint"
-  | DataBreakpoint -> "data breakpoint"
-  | InstructionBreakpoint -> "instruction breakpoint"
-  | Other s -> s
+(* DAP messages are decoded from their JSON text, with the types of the debug
+   server *)
+include [%js:
+  val json_stringify : Ojs.t -> string [@@js.global "JSON.stringify"]
+  val json_parse : string -> Ojs.t [@@js.global "JSON.parse"]
+]
 
-let frame_of f =
-  let open DebugProtocol in
-  { frame_id = StackFrame.id f; frame_name = StackFrame.name f; line = StackFrame.line f;
-    file = Option.bind (StackFrame.source f) Source.path |> Option.map Node.Path.basename }
+let json_of_js js = Yojson.Safe.from_string (json_stringify js)
+let js_of_json json = json_parse (Yojson.Safe.to_string json)
+
+(* [decode (module M) json] is the [M.t] of [json], or fails if it is not
+   valid DAP *)
+let decode (type t) (module M : JSONABLE with type t = t) json : t =
+  match M.of_yojson json with
+  | Ok v -> v
+  | Error e -> failwith ("invalid DAP message: " ^ e)
 
 let on_adapter_message message =
-  let open DebugProtocol in
-  let js = Vscode.DebugProtocolMessage.t_to_js message in
-  let message = ProtocolMessage.t_of_js js in
-  match ProtocolMessage.type_ message with
-  | ProtocolMessage.Event ->
-      (match Event.event (Event.t_of_js js) with
+  let json = json_of_js (Vscode.DebugProtocolMessage.t_to_js message) in
+  match (decode (module Protocol_message) json).type_ with
+  | Event ->
+      let event = decode (module Event) json in
+      (match event.event with
        | "stopped" ->
-           let body = StoppedEvent.body (StoppedEvent.t_of_js js) in
-           pending_stop := Some (reason_name body.reason,
-                                 Option.value body.threadId ~default:1)
+           pending_stop := Some (decode (module Stopped_event.Payload) event.body)
        | "output" ->
-           let body = OutputEvent.body (OutputEvent.t_of_js js) in
+           let body = decode (module Output_event.Payload) event.body in
            (match body.category with
             | Some Stdout -> Buffer.add_string stdout_buf body.output
             | _ -> Buffer.add_string console_buf body.output)
        | _ -> ())
-  | ProtocolMessage.Response ->
-      let response = Response.t_of_js js in
-      (match Response.command response with
+  | Response ->
+      let response = decode (module Response) json in
+      (match response.command with
        | "setBreakpoints" | "setFunctionBreakpoints" -> incr breakpoint_updates
        | _ -> ());
       (match !pending_stop with
-       | Some (reason, thread_id)
-         when Response.command response = "stackTrace" && Response.success response ->
+       | Some event
+         when response.command = "stackTrace" && response.success ->
            pending_stop := None;
-           let body = StackTraceResponse.body (StackTraceResponse.t_of_js js) in
-           push (Stopped { reason; thread_id;
-                           frames = List.map frame_of body.stackFrames })
+           let body = decode (module Stack_trace_command.Result) response.body in
+           push (Stopped { event; frames = body.stack_frames })
        | _ -> ())
-  | _ -> ()
+  | Request | Custom _ -> ()
 
 (* Debug sessions started since the last [stop_debugging], latest first. *)
 let started_sessions : Vscode.DebugSession.t list ref = ref []
@@ -312,11 +314,14 @@ let rec next_event ~deadline : event res =
 
 let describe = function
   | Terminated -> "the program terminated"
-  | Stopped s -> Printf.sprintf "the program stopped (%s) at line %d" s.reason (line_of s)
+  | Stopped s ->
+      Printf.sprintf "the program stopped (%s) at line %d"
+        (Yojson.Safe.to_string (Stopped_event.Payload.Reason.to_yojson s.event.reason))
+        (line_of s)
 
 (** Waits for the next stop. *)
 let next_stop ?(timeout = event_timeout_ms) () : stop res =
-  let open Syntax in
+  let open Promise.Result.Syntax in
   let* e = next_event ~deadline:(Node.Date.now () +. timeout) in
   match e with
   | Terminated -> error "the program terminated instead of stopping"
@@ -326,7 +331,7 @@ let next_stop ?(timeout = event_timeout_ms) () : stop res =
 
 (** Waits for the end of the session. *)
 let terminated ?(timeout = event_timeout_ms) () : unit res =
-  let open Syntax in
+  let open Promise.Result.Syntax in
   let* e = next_event ~deadline:(Node.Date.now () +. timeout) in
   match e with
   | Terminated -> ok ()
@@ -380,7 +385,7 @@ let update_breakpoints f : unit res =
 (** Starts debugging [target] (a source file in [ctx]), with the given
     breakpoints. *)
 let launch ?(group = []) ?(bps = []) ctx target : unit res =
-  let open Syntax in
+  let open Promise.Result.Syntax in
   add_breakpoints ctx bps;
   let config =
     Vscode.DebugConfiguration.create () ~type_:debug_type ~request:"launch"
@@ -394,14 +399,14 @@ let launch ?(group = []) ?(bps = []) ctx target : unit res =
 
 (** Like [launch], and waits for the first stop. *)
 let start ?group ?bps ctx target : stop res =
-  let open Syntax in
+  let open Promise.Result.Syntax in
   let* () = launch ?group ?bps ctx target in
   next_stop ()
 
 (** Starts debugging the running process [pid] of the program built from
     [target] (a source file in [ctx]), with the given breakpoints. *)
 let attach ?(bps = []) ctx ~pid target : unit res =
-  let open Syntax in
+  let open Promise.Result.Syntax in
   add_breakpoints ctx bps;
   let config =
     Vscode.DebugConfiguration.create () ~type_:debug_type ~request:"attach"
@@ -416,7 +421,10 @@ let command name =
   catch (Vscode.Commands.executeCommand ~args:[] ~command:("workbench.action.debug." ^ name))
   |> Promise.map (Result.map ignore)
 
-let then_stop p = let open Syntax in let* () = p in next_stop ()
+let then_stop p =
+  let open Promise.Result.Syntax in
+  let* () = p in
+  next_stop ()
 
 let step_over () = then_stop (command "stepOver")
 let step_into () = then_stop (command "stepInto")
@@ -425,7 +433,10 @@ let continue_ () = then_stop (command "continue")
 let pause () = then_stop (command "pause")
 
 (** Runs a command that should end the session. *)
-let to_end name = let open Syntax in let* () = command name in terminated ()
+let to_end name =
+  let open Promise.Result.Syntax in
+  let* () = command name in
+  terminated ()
 
 (** Waits for the sessions to end after [stop_debugging] or termination:
     VS Code may deactivate a session before reporting its termination, so
@@ -452,82 +463,84 @@ let stop_debugging () =
 
 (* --- DAP requests --------------------------------------------------------- *)
 
-let request command args decode : _ res =
+(** [request (module C) args] sends the request [C] with the arguments
+    [args] to the active session, and decodes its result. *)
+let request (type a r) (module C : COMMAND with type Arguments.t = a and type Result.t = r) (args : a) : r res =
   match Debug.activeDebugSession () with
   | None -> error "no active debug session"
   | Some session ->
-      catch (DebugSession.customRequest session command args)
-      |> Promise.map (Result.map decode)
+      catch (DebugSession.customRequest session C.type_
+               (js_of_json (C.Arguments.to_yojson args)))
+      |> Promise.map (fun result ->
+          Result.bind result (fun body -> C.Result.of_yojson (json_of_js body)))
 
 (** Whole call stack at [stop]. *)
-let stack_trace stop : frame list res =
-  request "stackTrace" (DebugSession.Args.stackTrace ~threadId:stop.thread_id ())
-    (fun body ->
-       List.map frame_of
-         (DebugProtocol.StackTraceResponse.M.body_of_js body).stackFrames)
+let stack_trace stop : Stack_frame.t list res =
+  let open Promise.Result.Syntax in
+  let+ result =
+    request (module Stack_trace_command)
+      (Stack_trace_command.Arguments.make ~thread_id:(thread_of stop) ()) in
+  result.stack_frames
 
-type variable =
-  {
-    var_name: string;
-    value: string;
-    var_type: string option;
-    reference: int;                     (** to expand it, if non-zero *)
-  }
+let variables reference : Variable.t list res =
+  let open Promise.Result.Syntax in
+  let+ result = request (module Variables_command)
+      (Variables_command.Arguments.make ~variables_reference:reference ())
+  in
+  result.variables
 
-let variable_of v =
-  let open DebugProtocol in
-  { var_name = Variable.name v; value = Variable.value v; var_type = Variable.type_ v;
-    reference = Variable.variablesReference v }
-
-let variables reference : variable list res =
-  request "variables" (DebugSession.Args.variables ~variablesReference:reference ())
-    (fun body ->
-       List.map variable_of (DebugProtocol.VariablesResponse.M.body_of_js body).variables)
 
 (** Scopes of the top frame at [stop], as names and references. *)
 let scopes stop : (string * int) list res =
+  let open Promise.Result.Syntax in
   match stop.frames with
   | [] -> error "no frame"
   | f :: _ ->
-      request "scopes" (DebugSession.Args.scopes ~frameId:f.frame_id ())
-        (fun body ->
-           List.map (fun s -> DebugProtocol.Scope.(name s, variablesReference s))
-             (DebugProtocol.ScopesResponse.M.body_of_js body).scopes)
+      let+ result =
+        request (module Scopes_command)
+          (Scopes_command.Arguments.make ~frame_id:f.id) in
+      List.map (fun (s : Scope.t) -> s.name, s.variables_reference) result.scopes
 
 (** Variables of the [Local] scope of the top frame at [stop], with the
     reference of that scope. *)
-let locals stop : (int * variable list) res =
-  let open Syntax in
+let locals stop : (int * Variable.t list) res =
+  let open Promise.Result.Syntax in
   let* scopes = scopes stop in
   match List.assoc_opt "Local" scopes with
   | None -> error "no Local scope"
   | Some reference -> let+ vars = variables reference in reference, vars
 
-let find_variable name vars : variable res =
-  match List.find_opt (fun v -> v.var_name = name) vars with
+let find_variable name vars : Variable.t res =
+  match List.find_opt (fun (v : Variable.t) -> v.name = name) vars with
   | Some v -> ok v
   | None ->
       error "no variable %s (have: %s)" name
-        (String.concat ", " (List.map (fun v -> v.var_name) vars))
+        (String.concat ", " (List.map (fun (v : Variable.t) -> v.name) vars))
 
 (** Value of the local variable [name] at [stop]. *)
-let local stop name : variable res =
-  let open Syntax in
+let local stop name : Variable.t res =
+  let open Promise.Result.Syntax in
   let* _, vars = locals stop in
   find_variable name vars
 
-let evaluate ?(context = "watch") stop expression : string res =
+let evaluate ?(context = Evaluate_command.Arguments.Context.Watch)
+    stop expression : string res =
   match stop.frames with
   | [] -> error "no frame"
   | f :: _ ->
-      request "evaluate"
-        (DebugSession.Args.evaluate ~expression ~frameId:f.frame_id ~context ())
-        (fun body -> (DebugProtocol.EvaluateResponse.M.body_of_js body).result)
+      let open Promise.Result.Syntax in
+      let+ result =
+        request (module Evaluate_command)
+          (Evaluate_command.Arguments.make ~expression ~frame_id:(Some f.id)
+             ~context:(Some context) ()) in
+      result.result
 
 let set_variable ~reference name value : string res =
-  request "setVariable"
-    (DebugSession.Args.setVariable ~variablesReference:reference ~name ~value ())
-    (fun body -> (DebugProtocol.SetVariableResponse.M.body_of_js body).value)
+  let open Promise.Result.Syntax in
+  let+ result =
+    request (module Set_variable_command)
+      (Set_variable_command.Arguments.make ~variables_reference:reference ~name ~value ()) in
+  result.value
 
 (* --- Tests and their classification ------------------------------------- *)
 
@@ -561,7 +574,7 @@ let run_test ~workdir ~suite_name test : outcome Promise.t =
   let open Promise.Syntax in
   Buffer.clear diagnostics;
   let* result =
-    let open Syntax in
+    let open Promise.Result.Syntax in
     let* ctx = test.prepare ~workdir in
     test.body ctx in
   let* () = stop_debugging () in

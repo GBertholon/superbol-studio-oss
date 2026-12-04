@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-133ea324f19ab023d430804c4d6c90b5:.
+1ae520ad908a8a507d20ac2ce0c4570f:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -15,12 +15,12 @@ c45749b93d3b3ea32e8b56a62ad2bf92:.github/workflows/workflow.yml
 
 # begin context for .gitignore
 # file .gitignore
-3cfc627f71255a1dd6bd60e24ddf05a7:.gitignore
+164d60b008b01b48d1d6af6d4854631e:.gitignore
 # end context for .gitignore
 
 # begin context for Makefile
 # file Makefile
-6aaf9f0c17434126dd887280cd07673b:Makefile
+841b3913001456d583d49199abcd6366:Makefile
 # end context for Makefile
 
 # begin context for docs/README.txt
@@ -57,7 +57,7 @@ ac156313d636d065df232dfcdd2572e4:drom.toml
 
 # begin context for dune-project
 # file dune-project
-347f0f4654dbdc93a92afd7652976f4a:dune-project
+0df5bc7143d257814dcd5bd588086b81:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -319,11 +319,6 @@ b82463d9b8dc850f7cfaf52bb8c61d9e:opam/tramabol.opam
 # file opam/tramabol_lib.opam
 86498adf80363bbdbd51f60b66234d72:opam/tramabol_lib.opam
 # end context for opam/tramabol_lib.opam
-
-# begin context for opam/vscode-debugprotocol.opam
-# file opam/vscode-debugprotocol.opam
-4f778b8e9810034b4dfe7bf2f41d7137:opam/vscode-debugprotocol.opam
-# end context for opam/vscode-debugprotocol.opam
 
 # begin context for opam/vscode-js-stubs.opam
 # file opam/vscode-js-stubs.opam
@@ -1244,16 +1239,6 @@ e658100b6bc155d41db60e77abe4fd1b:src/vscode/superbol-vscode-oss/dune
 # file src/vscode/superbol-vscode-oss/version.mlt
 a18438bf6e347bb93779045b0a7006d1:src/vscode/superbol-vscode-oss/version.mlt
 # end context for src/vscode/superbol-vscode-oss/version.mlt
-
-# begin context for src/vscode/vscode-debugprotocol/dune
-# file src/vscode/vscode-debugprotocol/dune
-35adced8214d24af89d82ea73f050d33:src/vscode/vscode-debugprotocol/dune
-# end context for src/vscode/vscode-debugprotocol/dune
-
-# begin context for src/vscode/vscode-debugprotocol/version.mlt
-# file src/vscode/vscode-debugprotocol/version.mlt
-a18438bf6e347bb93779045b0a7006d1:src/vscode/vscode-debugprotocol/version.mlt
-# end context for src/vscode/vscode-debugprotocol/version.mlt
 
 # begin context for src/vscode/vscode-json/dune
 # file src/vscode/vscode-json/dune

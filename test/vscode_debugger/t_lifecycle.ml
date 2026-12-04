@@ -16,7 +16,7 @@
     errors; modules run with [cobcrun]. *)
 
 open Harness
-open Harness.Syntax
+open Promise.Result.Syntax
 
 (* 4: DISPLAY "Hello from COBOL".
    5: DISPLAY "second line".
@@ -69,78 +69,78 @@ let modul = program "modul" ~cobc_args:("-m" :: debug_args) [ "modul.cbl", {|   
 
 let suite = { suite = "Session lifecycle"; tests = [
 
-  expected "a program without breakpoints runs to completion" hello (fun ctx ->
-      let* () = launch ctx "hello.cbl" in
-      terminated ());
+    expected "a program without breakpoints runs to completion" hello (fun ctx ->
+        let* () = launch ctx "hello.cbl" in
+        terminated ());
 
-  expected "program output appears in the debug console" hello (fun ctx ->
-      let* () = launch ctx "hello.cbl" in
-      let* () = terminated () in
-      check (contains ~sub:"Hello from COBOL" (program_output ())
-             && contains ~sub:"second line" (program_output ()))
-        "program output: %S" (program_output ()));
+    expected "program output appears in the debug console" hello (fun ctx ->
+        let* () = launch ctx "hello.cbl" in
+        let* () = terminated () in
+        check (contains ~sub:"Hello from COBOL" (program_output ())
+               && contains ~sub:"second line" (program_output ()))
+          "program output: %S" (program_output ()));
 
-  expected "stopping the debugger ends the session" hello (fun ctx ->
-      let* _ = start ctx "hello.cbl" ~bps:[bp "hello.cbl" 4] in
-      to_end "stop");
+    expected "stopping the debugger ends the session" hello (fun ctx ->
+        let* _ = start ctx "hello.cbl" ~bps:[bp "hello.cbl" 4] in
+        to_end "stop");
 
-  expected "attaching to a running program hits its breakpoints, and detaching lets it run"
-    loop (fun ctx ->
-      let proc =
-        Node.ChildProcess.spawn_process (path ctx "loop") [||]
-          ~options:(Node.ChildProcess.Options.create ~cwd:ctx.dir ~stdio:"ignore" ()) ()
-      in
-      let exited = ref false in
-      Node.ChildProcess.on proc (`Exit (fun ~code:_ ?signal:_ () -> exited := true));
-      diagnose "[attaching needs ptrace permissions: see /proc/sys/kernel/yama/ptrace_scope]";
-      let result =
-        let* () =
-          attach ctx "loop.cbl" ~pid:(Node.ChildProcess.get_pid proc) ~bps:[bp "loop.cbl" 9] in
-        let* s = next_stop () in
-        let* () = expect_int ~what:"stop" 9 (line_of s) in
-        let* () = Promise.map Result.ok (stop_debugging ()) in
+    expected "attaching to a running program hits its breakpoints, and detaching lets it run"
+      loop (fun ctx ->
+          let proc =
+            Node.ChildProcess.spawn_process (path ctx "loop") [||]
+              ~options:(Node.ChildProcess.Options.create ~cwd:ctx.dir ~stdio:"ignore" ()) ()
+          in
+          let exited = ref false in
+          Node.ChildProcess.on proc (`Exit (fun ~code:_ ?signal:_ () -> exited := true));
+          diagnose "[attaching needs ptrace permissions: see /proc/sys/kernel/yama/ptrace_scope]";
+          let result =
+            let* () =
+              attach ctx "loop.cbl" ~pid:(Node.ChildProcess.get_pid proc) ~bps:[bp "loop.cbl" 9] in
+            let* s = next_stop () in
+            let* () = expect_int ~what:"stop" 9 (line_of s) in
+            let* () = Promise.map Result.ok (stop_debugging ()) in
+            let* () = Promise.map Result.ok (sleep 500) in
+            check (not !exited) "the program ended when the debugger detached" in
+          Promise.map (fun r -> Node.ChildProcess.kill proc (); r) result);
+
+    expected "a module is run with cobcrun, and its breakpoints are hit" modul (fun ctx ->
+        let* s = start ctx "modul.cbl" ~bps:[bp "modul.cbl" 4] in
+        expect_int ~what:"stop" 4 (line_of s));
+
+    expected "runtime errors are reported" rterr (fun ctx ->
+        let* () = launch ctx "rterr.cbl" in
+        let* _ = next_event ~deadline:(Node.Date.now () +. event_timeout_ms) in
+        let all = program_output () ^ console_output () in
+        diagnose "[output and console: %S]" all;
+        check (contains ~sub:"ITEM" all) "no mention of ITEM in the output or debug console");
+
+    probe "program output is shown as soon as it is printed" hello (fun ctx ->
+        let* _ = start ctx "hello.cbl" ~bps:[bp "hello.cbl" 5] in
+        (* Give the output some time to reach the debug console. *)
         let* () = Promise.map Result.ok (sleep 500) in
-        check (not !exited) "the program ended when the debugger detached" in
-      Promise.map (fun r -> Node.ChildProcess.kill proc (); r) result);
+        check (contains ~sub:"Hello from COBOL" (program_output ()))
+          "program output when stopped on line 5: %S" (program_output ()));
 
-  expected "a module is run with cobcrun, and its breakpoints are hit" modul (fun ctx ->
-      let* s = start ctx "modul.cbl" ~bps:[bp "modul.cbl" 4] in
-      expect_int ~what:"stop" 4 (line_of s));
+    probe "pausing a running program stops it at a COBOL statement" loop (fun ctx ->
+        let* () = launch ctx "loop.cbl" in
+        let* () = Promise.map Result.ok (sleep 1000) in
+        let* s = pause () in
+        check (file_of s = Some "loop.cbl" && List.mem (line_of s) [8; 9; 10])
+          "paused at %s:%d" (Option.value (file_of s) ~default:"?") (line_of s));
 
-  expected "runtime errors are reported" rterr (fun ctx ->
-      let* () = launch ctx "rterr.cbl" in
-      let* _ = next_event ~deadline:(Node.Date.now () +. event_timeout_ms) in
-      let all = program_output () ^ console_output () in
-      diagnose "[output and console: %S]" all;
-      check (contains ~sub:"ITEM" all) "no mention of ITEM in the output or debug console");
+    probe "a runtime error stops the program at the faulty statement" rterr (fun ctx ->
+        let* () = launch ctx "rterr.cbl" in
+        let* s = next_stop () in
+        expect_int ~what:"stop" 10 (line_of s));
 
-  probe "program output is shown as soon as it is printed" hello (fun ctx ->
-      let* _ = start ctx "hello.cbl" ~bps:[bp "hello.cbl" 5] in
-      (* Give the output some time to reach the debug console. *)
-      let* () = Promise.map Result.ok (sleep 500) in
-      check (contains ~sub:"Hello from COBOL" (program_output ()))
-        "program output when stopped on line 5: %S" (program_output ()));
-
-  probe "pausing a running program stops it at a COBOL statement" loop (fun ctx ->
-      let* () = launch ctx "loop.cbl" in
-      let* () = Promise.map Result.ok (sleep 1000) in
-      let* s = pause () in
-      check (file_of s = Some "loop.cbl" && List.mem (line_of s) [8; 9; 10])
-        "paused at %s:%d" (Option.value (file_of s) ~default:"?") (line_of s));
-
-  probe "a runtime error stops the program at the faulty statement" rterr (fun ctx ->
-      let* () = launch ctx "rterr.cbl" in
-      let* s = next_stop () in
-      expect_int ~what:"stop" 10 (line_of s));
-
-  probe "the debug console does not show gdb's internal messages" hello (fun ctx ->
-      let* () = launch ctx "hello.cbl" in
-      let* () = terminated () in
-      let console = console_output () in
-      (* What gdb prints depends on its version and configuration. *)
-      diagnose "[console: %S]"
-        (if String.length console > 300 then String.sub console 0 300 ^ "..." else console);
-      check (not (contains ~sub:"shared library event" console
-                  || contains ~sub:"debuginfod" console))
-        "the debug console shows internal messages of gdb");
-] }
+    probe "the debug console does not show gdb's internal messages" hello (fun ctx ->
+        let* () = launch ctx "hello.cbl" in
+        let* () = terminated () in
+        let console = console_output () in
+        (* What gdb prints depends on its version and configuration. *)
+        diagnose "[console: %S]"
+          (if String.length console > 300 then String.sub console 0 300 ^ "..." else console);
+        check (not (contains ~sub:"shared library event" console
+                    || contains ~sub:"debuginfod" console))
+          "the debug console shows internal messages of gdb");
+  ] }

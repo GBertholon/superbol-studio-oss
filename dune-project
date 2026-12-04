@@ -183,28 +183,6 @@
  )
 
 (package
- (name vscode-debugprotocol)
- (synopsis "SuperBOL Studio OSS Project")
- (description "SuperBOL Studio OSS is a new platform for COBOL")
- 
-  (sites
-    
-  )
-
- (depends
-   (ocaml (>= 4.14.2))
-   (js_of_ocaml ( >= 4 ))
-   (interop-js-stubs (= :version))
-   (gen_js_api (and (>= 1.1.1) (< 2.0.0)))
-   (js_of_ocaml-ppx ( >= 3.0 ))
-   odoc
-   (dune (and ( >= 3.17.0 )( < 3.19.0 )))
-  )
-  (allow_empty)
-
- )
-
-(package
  (name superbol-free)
  (synopsis "SuperBOL Studio OSS Project")
  (description "SuperBOL Studio OSS is a new platform for COBOL")
