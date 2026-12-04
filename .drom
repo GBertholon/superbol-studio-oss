@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-b9ca9c17baaf7f095426abda3a7b4dbe:.
+dc5b5c8129e2c0a50c431054ccf178f9:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -17,11 +17,12 @@ b9ca9c17baaf7f095426abda3a7b4dbe:.
 # file .gitignore
 d3e538410fed8c8dfe5fa921e0fec800:.gitignore
 3cfc627f71255a1dd6bd60e24ddf05a7:.gitignore
+164d60b008b01b48d1d6af6d4854631e:.gitignore
 # end context for .gitignore
 
 # begin context for Makefile
 # file Makefile
-b21896ceda11be0d822d2d95ccbe1461:Makefile
+a99d02a3c8dda54db6f21717aaee2282:Makefile
 # end context for Makefile
 
 # begin context for docs/README.txt
@@ -58,7 +59,7 @@ ac156313d636d065df232dfcdd2572e4:drom.toml
 
 # begin context for dune-project
 # file dune-project
-1e6f24351224e26c37c7bebc1858b49f:dune-project
+0aa3d44adc345fa5811a87746c41ea51:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -1288,16 +1289,6 @@ e658100b6bc155d41db60e77abe4fd1b:src/vscode/superbol-vscode-oss/dune
 # file src/vscode/superbol-vscode-oss/version.mlt
 a18438bf6e347bb93779045b0a7006d1:src/vscode/superbol-vscode-oss/version.mlt
 # end context for src/vscode/superbol-vscode-oss/version.mlt
-
-# begin context for src/vscode/vscode-debugprotocol/dune
-# file src/vscode/vscode-debugprotocol/dune
-35adced8214d24af89d82ea73f050d33:src/vscode/vscode-debugprotocol/dune
-# end context for src/vscode/vscode-debugprotocol/dune
-
-# begin context for src/vscode/vscode-debugprotocol/version.mlt
-# file src/vscode/vscode-debugprotocol/version.mlt
-a18438bf6e347bb93779045b0a7006d1:src/vscode/vscode-debugprotocol/version.mlt
-# end context for src/vscode/vscode-debugprotocol/version.mlt
 
 # begin context for src/vscode/vscode-json/dune
 # file src/vscode/vscode-json/dune

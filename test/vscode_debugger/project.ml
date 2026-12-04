@@ -18,7 +18,7 @@
     and [launch.json] files, through VS Code commands. *)
 
 open Harness
-open Harness.Syntax
+open Promise.Result.Syntax
 open Vscode_debug
 
 (* --- Waiting ------------------------------------------------------------ *)

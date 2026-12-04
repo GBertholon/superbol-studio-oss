@@ -5,7 +5,7 @@
 (executable
  (name main)
  (modes js)
- (libraries vscode-js-stubs vscode-debugprotocol node-js-stubs
+ (libraries vscode-js-stubs dap.types yojson node-js-stubs
             interop-js-stubs promise_jsoo js_of_ocaml gen_js_api)
  (preprocess (pps gen_js_api.ppx))
  (js_of_ocaml (flags --disable=genprim))
