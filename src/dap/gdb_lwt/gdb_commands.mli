@@ -28,24 +28,27 @@ exception Error of string
     its output comes as console stream records. *)
 val interpreter_exec_console : Gdb_process.t -> string -> unit Lwt.t
 
+(** [set_source_directories gdb dirs] makes GDB look for source files in
+    [dirs] (only). *)
+val set_source_directories : Gdb_process.t -> string list -> unit Lwt.t
+
 (** {2 Program} *)
 
-(** [load_program gdb ~cwd ?source_dirs ?env ?inferior_tty ?new_console
-    ?args program] sets GDB up to debug the executable [program], without
-    running it.
+(** [load_program gdb ?cwd ?env ?inferior_tty ?new_console ?args program]
+    sets GDB up to debug the executable [program], without running it.
 
-    The program runs in the directory [cwd], with the variables of [env]
-    added to its environment, and with the arguments [args]. Its terminal is
-    [inferior_tty] ([/dev/null] by default), or a new console on Windows if
-    [new_console]. GDB looks for source files in [source_dirs]. *)
+    The program runs in the directory [cwd] (by default, the working directory
+    of GDB), with the variables of [env] added to its environment, and with the
+    arguments [args].
+    Its terminal is [inferior_tty] ([/dev/null] by default), or a new console
+    on Windows if [new_console] is true. *)
 val load_program
   : Gdb_process.t
-  -> cwd:string
-  -> ?source_dirs:string list
+  -> ?cwd:string
   -> ?env:(string * string) list
   -> ?inferior_tty:string
   -> ?new_console:bool
-  -> ?args:string
+  -> ?args:string list
   -> string
   -> unit Lwt.t
 

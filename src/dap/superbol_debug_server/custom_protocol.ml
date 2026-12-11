@@ -26,8 +26,10 @@ module Message = struct
     | Invalid_configuration  (** Invalid launch or attach arguments *)
     | Missing_attach_target  (** An attach request without a process *)
     | Invalid_working_dir  (** The requested working directory does not exist *)
+    | Program_not_found  (** No executable nor module for the program *)
     | Gdb_error  (** Error reported by GDB *)
     | Not_started  (** A request that needs a launched debugger before launch *)
+    | Gdb_start_error  (** GDB exited while setting up the session *)
     | Variable_not_settable  (** A variable cannot be changed *)
 
   let make ~kind =
@@ -36,8 +38,10 @@ module Message = struct
       | Invalid_configuration -> 100
       | Missing_attach_target -> 101
       | Invalid_working_dir -> 102
+      | Program_not_found -> 103
       | Gdb_error -> 200
       | Not_started -> 201
+      | Gdb_start_error -> 202
       | Variable_not_settable -> 301
     in
     make ~id ~show_user:(Some true)
@@ -154,18 +158,30 @@ module Launch_command = struct
 
   module Arguments = struct
     type t = {
-      no_debug : bool option; [@key "noDebug"] [@default None]
+      no_debug : bool; [@key "noDebug"] [@default false]
       __restart : Debug_protocol.Any.t option; [@default None] [@opaque]
-      target : string;
-      arguments : string;
+
+      program : string;
+      args : string list; [@default []]
+      (* Working directory of the program, if not the one of the server *)
       cwd : string option; [@default None]
-      group : string list; [@default []]
       env : Env.t; [@default []]
-      verbose : bool; (* TODO: useless for a remote server? *)
-      terminal : Terminal_option.t;
-      use_cobcrun : bool; [@key "useCobcrun"]
-      cobcrun_path : string; [@key "cobcrunPath"]
+      terminal : Terminal_option.t; [@default No_terminal]
+
+      verbose : bool; [@default false]
+      gdb_path : string; [@key "gdbPath"] [@default "gdb"]
+
+      (* If useCobcrun is absent, guess its value:
+         use the executable without cobcrun if it exists,
+         else use cobcrun on the target module *)
+      use_cobcrun : bool option; [@key "useCobcrun"] [@default None]
+      cobcrun_path : string; [@key "cobcrunPath"] [@default "cobcrun"]
+      (* Entry point (PROGRAM-ID or ENTRY) of the module called by cobcrun,
+         if not the one named after the module file *)
+      entry_point : string option; [@key "entryPoint"] [@default None]
+
       source_dirs : string list; [@key "sourceDirs"] [@default []]
+      cobol_modules : string list; [@key "cobolModules"] [@default []]
     }
     [@@deriving yojson { strict = false }, show]
 
@@ -181,15 +197,12 @@ module Attach_command = struct
       __restart : Debug_protocol.Any.t option; [@default None] [@opaque]
       pid : int option; [@default None]
       gdb_server_address : string option; [@key "gdbServerAddress"] [@default None]
-      target : string;
-      arguments : string;
-      cwd : string option; [@default None]
-      group : string list; [@default []]
-      env : Env.t; [@default []]
-      verbose : bool;
-      use_cobcrun : bool; [@key "useCobcrun"]
-      cobcrun_path : string; [@key "cobcrunPath"]
+
+      verbose : bool; [@default false]
+      gdb_path : string; [@key "gdbPath"] [@default "gdb"]
+
       source_dirs : string list; [@key "sourceDirs"] [@default []]
+      cobol_modules : string list; [@key "cobolModules"] [@default []]
     }
     [@@deriving yojson { strict = false }, show]
 

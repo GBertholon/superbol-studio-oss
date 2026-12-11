@@ -25,11 +25,10 @@ let hello = [ "hello.cbl", marker_program () ]
 let launch_json configs = Printf.sprintf {|{ "version": "0.2.0", "configurations": [ %s ] }|}
     (String.concat ", " configs)
 
-(** The "SuperBOL: debug (launch)" snippet of [package.json]. *)
-let snippet = {|{ "name": "SuperBOL: debug (launch)", "type": "superbol-gdb",
+(** The "SuperBOL: debug current file as a module" snippet of [package.json]. *)
+let snippet = {|{ "name": "SuperBOL: debug current file as a module", "type": "superbol-gdb",
                  "request": "launch", "preLaunchTask": "SuperBOL: build module (debug)",
-                 "useCobcrun": true, "target": "${file}", "arguments": "",
-                 "cwd": "${workspaceFolder}", "terminal": true }|}
+                 "useCobcrun": true, "terminal": true }|}
 
 let minimal = {|{ "name": "minimal", "type": "superbol-gdb", "request": "launch" }|}
 
@@ -107,9 +106,9 @@ let suite = { suite = "Debug configurations"; tests = [
         let v = config_value config in
         check (v "preLaunchTask" = {|"SuperBOL: build module (debug)"|}
                && v "useCobcrun" = "true"
-               && v "target" = Printf.sprintf "%S" (path ctx "hello.cbl"))
-          "preLaunchTask: %s, useCobcrun: %s, target: %s"
-          (v "preLaunchTask") (v "useCobcrun") (v "target"));
+               && v "program" = {|"hello"|})
+          "preLaunchTask: %s, useCobcrun: %s, program: %s"
+          (v "preLaunchTask") (v "useCobcrun") (v "program"));
 
     expected_with "Ctrl+F5 builds without debug information and runs the program"
       (in_project hello) (fun ctx ->
@@ -148,16 +147,16 @@ let suite = { suite = "Debug configurations"; tests = [
         let* () = f5_end () in
         check_output ~sub:"IN CALLEE");
 
-    probe_with "breakpoints in a CALLed module are hit" (in_project calls) (fun ctx ->
+    expected_with "breakpoints in a CALLed module are hit" (in_project calls) (fun ctx ->
         let* () = build_callee ctx in
         add_breakpoints ctx [ bp "callee.cbl" 4 ];
         let* s = f5_stop () in
         expect_stop_at "callee.cbl" 4 s);
 
-    probe_with "F5 on a file in a sub-directory" (in_project [ "src/hello.cbl", marker_program () ])
+    expected_with "F5 on a file in a sub-directory" (in_project [ "src/hello.cbl", marker_program () ])
       (fun ctx -> let* _ = f5_at ctx ~file:"src/hello.cbl" in ok ());
 
-    probe_with "F5 on a file whose name contains a space"
+    expected_with "F5 on a file whose name contains a space"
       (in_project [ "my prog.cbl", marker_program ~id:"myprog" () ])
       (fun ctx -> let* _ = f5_at ctx ~file:"my prog.cbl" in ok ());
 
@@ -168,17 +167,20 @@ let suite = { suite = "Debug configurations"; tests = [
           let* _ = f5_at ctx in
           ok ());
 
-    expected_with "a launch configuration with only a type and a request gets the defaults"
+    expected_with "a launch configuration with only a type and a request debugs the active file"
       (in_project hello ~launch:(launch_json [ minimal ])) (fun ctx ->
+          (* Such a configuration builds nothing: build the program beforehand *)
+          let* () = open_file ctx "hello.cbl" in
+          let* r = run_task "SuperBOL: build module (debug)" in
+          let* () = check_exit r in
           let* _ = f5_at ctx in
-          let* r = prelaunch_task () in
-          check (task_label r = "SuperBOL: build module (debug)") "%s" (describe_run r));
+          ok ());
 
     expected_with "a launch configuration can build and debug an executable"
       (in_project hello ~launch:(launch_json [
            {|{ "name": "exe", "type": "superbol-gdb", "request": "launch",
              "preLaunchTask": "SuperBOL: build executable (debug)",
-             "useCobcrun": false, "target": "${file}" }|} ])) (fun ctx ->
+             "useCobcrun": false }|} ])) (fun ctx ->
           let* _ = f5_at ctx in
           check_exists ctx (executable_file "hello"));
 
@@ -192,7 +194,8 @@ let suite = { suite = "Debug configurations"; tests = [
     expected_with "arguments are passed to the program"
       (in_project args_program ~launch:(launch_json [
            {|{ "name": "args", "type": "superbol-gdb", "request": "launch",
-             "arguments": "one two" }|} ])) (fun ctx ->
+             "preLaunchTask": "SuperBOL: build module (debug)",
+             "args": [ "one", "two" ] }|} ])) (fun ctx ->
           let* () = open_file ctx "args.cbl" in
           let* () = f5_end () in
           check_output ~sub:"ARGS=one two;");
@@ -200,14 +203,16 @@ let suite = { suite = "Debug configurations"; tests = [
     expected_with "environment variables are passed to the program"
       (in_project args_program ~launch:(launch_json [
            {|{ "name": "env", "type": "superbol-gdb", "request": "launch",
+             "preLaunchTask": "SuperBOL: build module (debug)",
              "env": { "GREETING": "bonjour" } }|} ])) (fun ctx ->
           let* () = open_file ctx "args.cbl" in
           let* () = f5_end () in
           check_output ~sub:"GREETING=bonjour;");
 
-    probe_with "the program runs in a configured working directory"
+    expected_with "the program runs in a configured working directory"
       (in_project (("run/README", "the program runs here\n") :: hello) ~launch:(launch_json [
            {|{ "name": "cwd", "type": "superbol-gdb", "request": "launch",
+             "preLaunchTask": "SuperBOL: build module (debug)",
              "cwd": "${workspaceFolder}/run" }|} ])) (fun ctx ->
           let* () = open_file ctx "hello.cbl" in
           let* () = f5_end () in
@@ -215,29 +220,35 @@ let suite = { suite = "Debug configurations"; tests = [
           check_marker ctx ~marker:"run/hello.out" ~timeout:3_000.);
 
     expected_with "Ctrl+F5 with a launch configuration runs the program"
-      (in_project hello ~launch:(launch_json [ minimal ])) (fun ctx ->
+      (in_project hello ~launch:(launch_json [ snippet ])) (fun ctx ->
           let* () = open_file ctx "hello.cbl" in
           debug_run ();
           check_marker ctx);
 
-    probe_with "a launch configuration with a fixed target builds that target"
+    expected_with "a launch configuration with a fixed program debugs that program"
       (in_project (("other.cbl", marker_program ~id:"other" ~marker:"other.out" ()) :: hello)
          ~launch:(launch_json [
              {|{ "name": "hello", "type": "superbol-gdb", "request": "launch",
-               "target": "${workspaceFolder}/hello.cbl" }|} ])) (fun ctx ->
+               "program": "hello" }|} ])) (fun ctx ->
+          (* With a program, F5 builds nothing: build it beforehand *)
+          let* () = open_file ctx "hello.cbl" in
+          let* r = run_task "SuperBOL: build module (debug)" in
+          let* () = check_exit r in
           let* () = open_file ctx "other.cbl" in
           add_breakpoints ctx [ bp "hello.cbl" display_line ];
           let* s = f5_stop () in
           expect_stop_at "hello.cbl" display_line s);
 
-    probe_with "F5 without a build task nor a built program ends the session"
-      (in_project hello ~launch:(launch_json [
-           {|{ "name": "nobuild", "type": "superbol-gdb", "request": "launch",
-             "preLaunchTask": "" }|} ])) (fun ctx ->
+    expected_with "F5 without a build task nor a built program reports the missing program"
+      (in_project hello ~launch:(launch_json [ minimal ])) (fun ctx ->
           let* () = open_file ctx "hello.cbl" in
           debug_start ();
-          let* () = with_context (terminated ~timeout:15_000. ()) in
-          diagnose "[console: %S]" (console_output ());
-          check (contains ~sub:"hello" (console_output ()))
-            "nothing reported in the debug console");
+          let* reported = failed_request "launch" in
+          let expected =
+            "Cannot find an executable or a module for program 'hello'"
+          in
+          match reported with
+          | Some (e : Debug_protocol.Message.t) ->
+              check (e.id = 103 && e.format = expected) "error %d: %S" e.id e.format
+          | None -> check false "the launch was rejected without any error");
   ] }

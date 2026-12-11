@@ -21,8 +21,11 @@ type t
     replying, with the exit status of GDB. *)
 exception Exited of Unix.process_status
 
-(** [spawn ~gdb_path] starts a GDB process and setups it for use with this library. *)
-val spawn: logger:Log.t -> gdb_path:string -> t
+(** [spawn ~gdb_path] starts a GDB process and setups it for use with this
+    library. The promise resolves once GDB is ready (on its first prompt), or
+    fails with [Exited] if GDB exits before (for instance with status 127 when
+    [gdb_path] cannot be executed). *)
+val spawn: logger:Log.t -> gdb_path:string -> t Lwt.t
 
 (** Stream of events reported by GDB. The stream ends with the output of GDB.
     It should be consumed, as its events are kept until then. *)

@@ -121,7 +121,7 @@ let event_of_stream ({ kind; output } : Mi_record.stream) =
   in
   Output (kind, output)
 
-let on_mi_record gdb ~push (record : Mi_record.t) =
+let on_mi_record gdb ~push ~on_prompt (record : Mi_record.t) =
   match record with
   | Result ({ token = Some tok; _ } as result_record)
     when IntMap.mem tok gdb.pending ->
@@ -135,12 +135,12 @@ let on_mi_record gdb ~push (record : Mi_record.t) =
   | Stream stream_record ->
       push (Some (event_of_stream stream_record))
   | Prompt ->
-      ()
+      on_prompt ()
 
-let on_gdb_output gdb ~push line =
+let on_gdb_output gdb ~push ~on_prompt line =
   Log.gdb_output gdb.logger line;
   let lexbuf = Lexing.from_string ~with_positions:false line in
-  try on_mi_record gdb ~push (Mi_parser.record Mi_lexer.token lexbuf)
+  try on_mi_record gdb ~push ~on_prompt (Mi_parser.record Mi_lexer.token lexbuf)
   with exn ->
     Log.warn gdb.logger (fun k -> k "%s" (Printexc.to_string exn))
 
@@ -164,13 +164,18 @@ let settings =
 let spawn ~logger ~gdb_path =
   let args =
     Array.of_list
-      ([ "gdb"; "--interpreter=mi2"; "--quiet" ]
+      ([ gdb_path; "--interpreter=mi2"; "--quiet" ]
        @ List.concat_map (fun setting -> [ "-iex"; "set " ^ setting ]) settings)
   in
-  let process = Lwt_process.open_process_full (gdb_path, args) in
+  let process = Lwt_process.open_process_full ("", args) in
   let events, push = Lwt_stream.create () in
   let gdb = { process; tok = 0; pending = IntMap.empty; events; logger } in
-  let stdout = read_lines process#stdout (on_gdb_output gdb ~push) in
+  let ready, on_ready = Lwt.wait () in
+  let on_prompt () =
+    (* GDB prints a prompt once started, and then after each output *)
+    if Lwt.is_sleeping ready then Lwt.wakeup_later on_ready ()
+  in
+  let stdout = read_lines process#stdout (on_gdb_output gdb ~push ~on_prompt) in
   let stderr =
     read_lines process#stderr (fun line ->
         (* TODO: check that this is indeed the output of the debuggee *)
@@ -182,12 +187,14 @@ let spawn ~logger ~gdb_path =
       Lwt.return_unit);
   Lwt.async (fun () ->
       let%lwt status = process#status in
+      if Lwt.is_sleeping ready then Lwt.wakeup_later_exn on_ready (Exited status);
       IntMap.iter
         (fun _tok resolver -> Lwt.wakeup_later_exn resolver (Exited status))
         gdb.pending;
       gdb.pending <- IntMap.empty;
       Lwt.return_unit);
-  gdb
+  let%lwt () = ready in
+  Lwt.return gdb
 
 let events gdb = gdb.events
 
