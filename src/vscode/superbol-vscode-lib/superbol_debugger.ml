@@ -15,26 +15,24 @@
 open Vscode
 
 (* Build tasks of {!Superbol_tasks} *)
-module SuperBOLConsts = struct
-  let taskSource = "SuperBOL"
-  let buildTaskName = "build executable (debug)"
-  let moduleBuildTaskName = "build module (debug)"
-end
+let task_source = "SuperBOL"
+let build_task_name = "build executable (debug)"
+let module_build_task_name = "build module (debug)"
 
 (* Labels of the executable and module debug build tasks, if they exist. *)
-let findSuperBOLBuildTasks () =
+let find_superbol_build_tasks () =
+  let open Promise.Syntax in
   let find tasks name =
     let is_task t =
-      Task.source t = SuperBOLConsts.taskSource && Task.name t = name in
+      Task.source t = task_source && Task.name t = name in
     if List.exists is_task tasks
-    then Some (Printf.sprintf "%s: %s" SuperBOLConsts.taskSource name)
+    then Some (Printf.sprintf "%s: %s" task_source name)
     else None
   in
   let filter = TaskFilter.create ~type_:Superbol_tasks.type_ () in
-  Tasks.fetchTasks ~filter () |>
-  Promise.then_ ~fulfilled:(fun tasks ->
-      Promise.resolve (find tasks SuperBOLConsts.buildTaskName,
-                       find tasks SuperBOLConsts.moduleBuildTaskName))
+  let+ tasks = Tasks.fetchTasks ~filter () in
+  (find tasks build_task_name,
+   find tasks module_build_task_name)
 
 module GdbDebugConfiguration = struct
   open Interop
@@ -51,16 +49,18 @@ module GdbDebugConfiguration = struct
     (* PID can be a string before its decoded as an int *)
     val pid : t -> Ojs.t or_undefined [@@js.get]
     val gdbServerAddress : t -> string or_undefined [@@js.get]
-    val target : t -> string or_undefined [@@js.get]
-    val arguments : t -> string or_undefined [@@js.get]
+    val program : t -> string or_undefined [@@js.get]
+    val args : t -> string maybe_list [@@js.get]
     val cwd : t -> string or_undefined [@@js.get]
-    val group : t -> string maybe_list [@@js.get]
     val env : t -> string Interop.Dict.t [@@js.get]
     val verbose : t -> bool or_undefined [@@js.get]
     val terminal : t -> Ojs.t or_undefined [@@js.get]
+    val gdbPath : t -> string or_undefined [@@js.get]
     val useCobcrun : t -> bool or_undefined [@@js.get]
     val cobcrunPath : t -> string or_undefined [@@js.get]
+    val entryPoint : t -> string or_undefined [@@js.get]
     val sourceDirs : t -> string maybe_list [@@js.get]
+    val cobolModules : t -> string maybe_list [@@js.get]
 
     val set_name: t -> string -> unit [@@js.set]
     val set_type: t -> string -> unit [@@js.set]
@@ -68,29 +68,51 @@ module GdbDebugConfiguration = struct
     val set_preLaunchTask: t -> string or_undefined -> unit [@@js.set]
     val set_pid : t -> int or_undefined -> unit [@@js.set]
     val set_gdbServerAddress : t -> string or_undefined -> unit [@@js.set]
-    val set_target : t -> string or_undefined -> unit [@@js.set]
-    val set_arguments : t -> string or_undefined -> unit [@@js.set]
+    val set_program : t -> string or_undefined -> unit [@@js.set]
+    val set_args : t -> string maybe_list -> unit [@@js.set]
     val set_cwd : t -> string or_undefined -> unit [@@js.set]
-    val set_group : t -> string maybe_list -> unit [@@js.set]
     val set_env : t -> string Interop.Dict.t -> unit [@@js.set]
     val set_verbose : t -> bool or_undefined -> unit [@@js.set]
     val set_terminal : t -> Ojs.t or_undefined -> unit [@@js.set]
+    val set_gdbPath : t -> string or_undefined -> unit [@@js.set]
     val set_useCobcrun : t -> bool or_undefined -> unit [@@js.set]
     val set_cobcrunPath : t -> string or_undefined -> unit [@@js.set]
+    val set_entryPoint : t -> string or_undefined -> unit [@@js.set]
     val set_sourceDirs : t -> string maybe_list -> unit [@@js.set]
+    val set_cobolModules : t -> string maybe_list -> unit [@@js.set]
 
     val create :
       name:string -> type_:string -> request:string
       -> ?preLaunchTask:string -> ?gdbServerAddress:string
-      -> ?target:string -> ?arguments:string -> ?cwd:string
-      -> ?group:string list -> ?env:string Interop.Dict.t -> ?verbose:bool
+      -> ?program:string -> ?args:string list -> ?cwd:string
+      -> ?env:string Interop.Dict.t -> ?verbose:bool
       -> ?terminal:bool -> ?useCobcrun:bool -> ?cobcrunPath:string
-      -> ?sourceDirs:string list -> unit -> t [@@js.builder]]
+      -> ?sourceDirs:string list -> ?cobolModules:string list
+      -> unit -> t [@@js.builder]]
 end
 
-module GdbConfigurationProvider = struct
+(* [program_id text] is the name of the first program of the COBOL source
+   [text], as given by its PROGRAM-ID (or its AS clause), if any. *)
+let program_id text =
+  let program_id_regexp =
+    Js_of_ocaml.Regexp.regexp_case_fold
+      {|PROGRAM-ID\s*\.?\s*(?:"([^"]+)"|'([^']+)'|([\w-]+))(?:\s+AS\s+(?:"([^"]+)"|'([^']+)'))?|}
+  in
+  let is_comment line =
+    (* Comment lines of the fixed format, then of the free format *)
+    (String.length line > 6 && (line.[6] = '*' || line.[6] = '/'))
+    || String.starts_with ~prefix:"*>" (String.trim line)
+  in
+  let line_program_id line =
+    if is_comment line then None
+    else
+      Option.bind (Js_of_ocaml.Regexp.search program_id_regexp line 0)
+        (fun (_, result) ->
+           List.find_map (Js_of_ocaml.Regexp.matched_group result) [4; 5; 1; 2; 3])
+  in
+  List.find_map line_program_id (String.split_on_char '\n' text)
 
-  let wrapPromise p = `Promise p
+module GdbConfigurationProvider = struct
 
   (* This function is called only when creating a new launch.json.
      It is not called when adding configurations to launch.json:
@@ -98,117 +120,99 @@ module GdbConfigurationProvider = struct
      Ideally, the code here should match the snippets in package.json. *)
   let provideDebugConfigurations ~folder:_ ?token:_ () :
     DebugConfiguration.t list ProviderResult.t =
-    findSuperBOLBuildTasks () |>
-    Promise.then_ ~fulfilled:(fun (buildTask, moduleBuildTask) ->
-        let launchConfig = GdbDebugConfiguration.create
-            ~name:"SuperBOL: debug (launch)"
-            ~type_:"superbol-gdb"
-            ~request:"launch"
-            ?preLaunchTask:buildTask
-            ~target:"${file}"
-            ~arguments:""
-            ~cwd:"${workspaceFolder}"
-            ~terminal:true ()
-        in
-        let launchModuleConfig = GdbDebugConfiguration.create
-            ~name:"SuperBOL: debug (launch module)"
-            ~type_:"superbol-gdb"
-            ~request:"launch"
-            ?preLaunchTask:moduleBuildTask
-            ~target:"${file}"
-            ~arguments:""
-            ~cwd:"${workspaceFolder}"
-            ~terminal:true
-            ~useCobcrun:true ()
-        in
-        let attachLocalConfig = GdbDebugConfiguration.create
-            ~name:"SuperBOL: debug (attach local)"
-            ~type_:"superbol-gdb"
-            ~request:"attach"
-            ~target:"${file}"
-            ~cwd: "${workspaceFolder}" ()
-        in
-        let attachLocalModuleConfig = GdbDebugConfiguration.create
-            ~name:"SuperBOL: debug (attach local module)"
-            ~type_:"superbol-gdb"
-            ~request:"attach"
-            ~target:"${file}"
-            ~cwd: "${workspaceFolder}"
-            ~useCobcrun:true ()
-        in
-        let attachRemoteConfig = GdbDebugConfiguration.create
-            ~name:"SuperBOL: debug (attach remote)"
-            ~type_:"superbol-gdb"
-            ~request:"attach"
-            ~gdbServerAddress:"host:port"
-            ~target:"${file}"
-            ~cwd: "${workspaceFolder}" ()
-        in
-        let attachRemoteModuleConfig = GdbDebugConfiguration.create
-            ~name:"SuperBOL: debug (attach remote module)"
-            ~type_:"superbol-gdb"
-            ~request:"attach"
-            ~gdbServerAddress:"host:port"
-            ~target:"${file}"
-            ~cwd: "${workspaceFolder}"
-            ~useCobcrun:true ()
-        in
-        Promise.return
-          (Some [launchConfig; launchModuleConfig;
-                 attachLocalConfig; attachLocalModuleConfig;
-                 attachRemoteConfig; attachRemoteModuleConfig])) |>
-    wrapPromise
+    let open Promise.Syntax in
+    `Promise (
+      let+ (build_task, module_build_task) = find_superbol_build_tasks () in
+      (* Without program, the active file is built and debugged *)
+      let current_file_config = GdbDebugConfiguration.create
+          ~name:"SuperBOL: debug current file"
+          ~type_:"superbol-gdb"
+          ~request:"launch"
+          ?preLaunchTask:build_task
+          ~useCobcrun:false
+          ~terminal:true ()
+      in
+      let current_file_module_config = GdbDebugConfiguration.create
+          ~name:"SuperBOL: debug current file as a module"
+          ~type_:"superbol-gdb"
+          ~request:"launch"
+          ?preLaunchTask:module_build_task
+          ~useCobcrun:true
+          ~terminal:true ()
+      in
+      let program_config = GdbDebugConfiguration.create
+          ~name:"SuperBOL: debug program"
+          ~type_:"superbol-gdb"
+          ~request:"launch"
+          ~program:"myprogram"
+          ~args:[]
+          ~terminal:true ()
+      in
+      let attach_local_config = GdbDebugConfiguration.create
+          ~name:"SuperBOL: debug running program"
+          ~type_:"superbol-gdb"
+          ~request:"attach"
+          ~cobolModules:["${file}"] ()
+      in
+      let attach_remote_config = GdbDebugConfiguration.create
+          ~name:"SuperBOL: debug through running gdbserver"
+          ~type_:"superbol-gdb"
+          ~request:"attach"
+          ~gdbServerAddress:"host:port"
+          ~cobolModules:["${file}"] ()
+      in
+      Some [current_file_config; current_file_module_config; program_config;
+            attach_local_config; attach_remote_config]
+    )
 
   (* This function is called when lauching/attaching a program.
      The input config is populated with whatever task has been
      selected by the user (from his launch.json file), or has
-     all its fields undefined if no launch.json file is present.
-     IMPORTANT: this should replace any "None" with suitable defaults
-     (except for preLaunchTask, pid, gdbServerAddress and cwd), as this
-     makes GdbLaunchArguments and GdbAttachArguments easier to
-     define and use *)
+     all its fields undefined if no launch.json file is present. *)
   let resolveDebugConfiguration
-      ~folder:_workspaceFolder ~debugConfiguration:config ?token:_ () :
+      ~folder:workspace_folder ~debugConfiguration:config ?token:_ () :
     DebugConfiguration.t ProviderResult.t =
-    findSuperBOLBuildTasks () |>
-    Promise.then_ ~fulfilled:(fun (_buildTask, moduleBuildTask) ->
-        begin
-          let open GdbDebugConfiguration in
-          let noLaunchJson =
-            name config = None ||
-            type_ config = None ||
-            request config = None
-          in
-          if name config = None then
-            set_name config "SuperBOL: default debug";
-          if type_ config = None then
-            set_type config "superbol-gdb";
-          if request config = None then
-            set_request config "launch";
-          (* Default build tasks produce modules, so we run them with
-             cobcrun. *)
-          if preLaunchTask config = None && noLaunchJson &&
-             moduleBuildTask <> None then begin
-            set_preLaunchTask config moduleBuildTask;
-            if useCobcrun config = None then
-              set_useCobcrun config (Some true)
-          end;
-          if target config = None then
-            set_target config (Some "${file}");
-          if arguments config = None then
-            set_arguments config (Some "");
+    let open GdbDebugConfiguration in
+    let open Promise.Syntax in
+    let error message =
+      let+ _ = Window.showErrorMessage ~message () in
+      None
+    in
+    `Promise (
+      (* Without launch.json, VS Code gives an empty configuration (that is
+           the only one without our type) *)
+      let* () =
+        if type_ config = None then begin
+          let+ (_build_task, module_build_task) = find_superbol_build_tasks () in
+          set_name config "SuperBOL: default debug";
+          set_type config "superbol-gdb";
+          set_request config "launch";
+          set_preLaunchTask config module_build_task;
+          set_useCobcrun config (Some true)
+        end else Promise.return ()
+      in
+      match name config, type_ config, request config with
+      | None, _, _ ->
+          error "The debug configuration has no \"name\""
+      | _, type_, _ when type_ <> Some "superbol-gdb" ->
+          error "The \"type\" of the debug configuration must be \"superbol-gdb\""
+      | _, _, request when request <> Some "launch" && request <> Some "attach" ->
+          error "The \"request\" of the debug configuration must be \"launch\" \
+                 or \"attach\""
+      | _ ->
           if verbose config = None then
-            set_verbose config (Some (false));
-          if terminal config = None then
-            set_terminal config (Some (Ojs.bool_to_js false));
-          if useCobcrun config = None then
-            set_useCobcrun config (Some (false));
-          if cobcrunPath config = None then
-            set_cobcrunPath config
-              (Some (Superbol_config.string "debugger.cobcrunPath"));
-          let libcobpath = Superbol_config.string "debugger.libcobPath" in
-          if libcobpath <> "" then
-            begin
+            set_verbose config (Some false);
+          if gdbPath config = None then
+            set_gdbPath config
+              (Some (Superbol_config.string "debugger.gdbPath"));
+          if request config = Some "attach" then
+            Promise.return (Some config)
+          else begin
+            if cobcrunPath config = None then
+              set_cobcrunPath config
+                (Some (Superbol_config.string "debugger.cobcrunPath"));
+            let libcobpath = Superbol_config.string "debugger.libcobPath" in
+            if libcobpath <> "" then begin
               let env = env config in
               let libpath =
                 match Interop.Dict.find_opt "LD_LIBRARY_PATH" env with
@@ -219,50 +223,80 @@ module GdbConfigurationProvider = struct
               in
               let env = Interop.Dict.add "LD_LIBRARY_PATH" libpath env in
               set_env config env
-            end
-        end;
-        Promise.return (Some (config))) |>
-    wrapPromise
+            end;
+            match program config, Window.activeTextEditor () with
+            | Some _, _ -> Promise.return (Some config)
+            | None, Some editor ->
+                (* Debugging of the active file: the program is named after it,
+                   and cobcrun runs its first program *)
+                let document = TextEditor.document editor in
+                let file = TextDocument.fileName document in
+                let name = Filename.remove_extension (Node.Path.basename file) in
+                (* Without folder, the DAP server has no working directory to
+                   resolve relative paths *)
+                set_program config
+                  (Some (if Ojs.is_null (WorkspaceFolder.t_to_js workspace_folder)
+                         then Node.Path.join [ Node.Path.dirname file; name ]
+                         else name));
+                if entryPoint config = None then
+                  set_entryPoint config (program_id (TextDocument.getText document ()));
+                Promise.return (Some config)
+            | None, None ->
+                error "No program to debug: open a COBOL file, or set \
+                       \"program\" in the launch configuration"
+          end
+    )
 
   let resolveDebugConfigurationWithSubstitutedVariables
       ~folder:_workspaceFolder ~debugConfiguration:config ?token:_ () :
     DebugConfiguration.t ProviderResult.t =
     let open GdbDebugConfiguration in
     let open Promise.Syntax in
-    match pid config with
-    | Some pid when Ojs.type_of pid = "string" ->
-        let pid = Ojs.string_of_js pid in
-        begin match int_of_string_opt pid with
-          | Some pid ->
-              set_pid config (Some pid);
-              `Value (Some config)
-          | None ->
-              `Promise (
-                let+ _ = Window.showErrorMessage ~message:("Invalid PID: " ^ pid) () in
-                None
-              )
-        end
-    | Some _ -> `Value (Some config)
-    | None
-      when request config = Some "attach" && gdbServerAddress config = None ->
-        let validateInput ~value =
-          Promise.return
-            (match int_of_string_opt value with
-             | Some _ -> None
-             | None -> Some "Invalid PID")
-        in
-        `Promise (
-          let+ pid = Window.showInputBox ()
-              ~options:(InputBoxOptions.create ()
-                          ~prompt:"PID of the process to attach to"
-                          ~validateInput) in
-          let pid = Option.bind pid int_of_string_opt in
-          Option.map (fun pid ->
-              set_pid config (Some pid);
-              config
-            ) pid
-        )
-    | None -> `Value (Some config)
+    if request config = Some "attach" then
+      match pid config, gdbServerAddress config with
+      | Some _, Some _ ->
+          `Promise (
+            let+ _ = Window.showErrorMessage ()
+                ~message:("Cannot use both \"pid\" and \"gdbServerAddress\" at the same time")
+            in
+            None
+          )
+      | None, Some _ -> `Value (Some config)
+      | Some pid, None when Ojs.type_of pid = "string" ->
+          let pid = Ojs.string_of_js pid in
+          begin match int_of_string_opt pid with
+            | Some pid ->
+                set_pid config (Some pid);
+                `Value (Some config)
+            | None ->
+                `Promise (
+                  let+ _ = Window.showErrorMessage ~message:("Invalid PID: " ^ pid) () in
+                  None
+                )
+          end
+      | Some _, None -> `Value (Some config)
+      | None, None ->
+          let validateInput ~value =
+            Promise.return
+              (match int_of_string_opt value with
+               | Some _ -> None
+               | None -> Some "Invalid PID")
+          in
+          let open Promise.Option.Syntax in
+          `Promise (
+            let* pid = Window.showInputBox ()
+                ~options:(InputBoxOptions.create ()
+                            ~prompt:"PID of the process to attach to"
+                            ~validateInput) in
+            begin match int_of_string_opt pid with
+              | None -> Promise.return None
+              | Some pid ->
+                  set_pid config (Some pid);
+                  Promise.return (Some config)
+            end
+          )
+    else
+      `Value (Some config)
 
   let create () =
     DebugConfigurationProvider.create
@@ -274,9 +308,21 @@ end
 
 module GdbAdapterDescriptorFactory = struct
 
-  let createDebugAdapterDescriptor command ~session:_ ~executable:_ :
+  (* The DAP server runs in the workspace folder, if any: the build outputs
+     are there, and the relative paths of the configuration are relative to
+     it. *)
+  let createDebugAdapterDescriptor command ~session ~executable:_ :
     DebugAdapterDescriptor.t ProviderResult.t =
-    let executable = DebugAdapterExecutable.make () ~command ~args:["dap"] in
+    let options =
+      Option.map
+        (fun folder ->
+           DebugAdapterExecutableOptions.create ()
+             ~cwd:(Uri.fsPath (WorkspaceFolder.uri folder)))
+        (DebugSession.workspaceFolder session)
+    in
+    let executable =
+      DebugAdapterExecutable.make () ~command ~args:["dap"] ?options
+    in
     `Value (Some (`DebugAdapterExecutable executable))
 
   let create command =

@@ -18,19 +18,13 @@ open Cobol_debugger.Types
 open Debug_protocol
 open Custom_protocol
 
-(* [spawn_gdb session ...] starts GDB, and sets it up to debug the COBOL
-   program [target] *)
-let spawn_gdb (session : Session.t) ~debuggee_kind ~cwd ~env ~target ?target_args
-    ~cobol_modules ~source_dirs ~cobcrun ~terminal () =
-  if not (Sys.file_exists cwd) then
-    raise_error ~kind:Invalid_working_dir "The requested working directory (%s) does not exist" cwd;
-  let%lwt () =
-    match target_args with
-    | Some _ -> Terminal.setup session.terminal terminal target
-    | None -> Lwt.return_unit
-  in
+(* [spawn_gdb session ...] starts GDB to debug a program made of the COBOL
+   sources [cobol_modules]. Relative paths are relative to the working
+   directory of the server. *)
+let spawn_gdb (session : Session.t) ~debuggee_kind ~gdb_path ~cobol_modules
+    ~source_dirs =
   let map =
-    try Cobol_debugger.Source_map.create cwd cobol_modules source_dirs
+    try Cobol_debugger.Source_map.create (Sys.getcwd ()) cobol_modules source_dirs
     with e ->
       Log.warn session (fun k ->
           k "Failed to create the source map: %s" (Printexc.to_string e));
@@ -38,23 +32,15 @@ let spawn_gdb (session : Session.t) ~debuggee_kind ~cwd ~env ~target ?target_arg
   in
   Log.debug session (fun k ->
       k "Source map created: %a" Cobol_debugger.Source_map.print map);
-  let program, args =
-    match cobcrun with
-    | Some cobcrun ->
-        ( cobcrun,
-          Option.map
-            (fun args -> Cobol_debugger.Util.remove_path_extension target ^ " " ^ args)
-            target_args )
-    | None ->
-        let target = Cobol_debugger.Util.remove_path_extension target in
-        let target =
-          if Filename.is_relative target then Filename.concat cwd target
-          else target
-        in
-        ((if Sys.win32 then target ^ ".exe" else target), target_args)
-  in
-  let gdb =
-    Gdb_lwt.Process.spawn ~gdb_path:"gdb" ~logger:(Log.gdb_logger session)
+  let%lwt gdb =
+    try%lwt Gdb_lwt.Process.spawn ~gdb_path ~logger:(Log.gdb_logger session)
+    with
+    | Gdb_lwt.Process.Exited (WEXITED code | WSIGNALED code | WSTOPPED code) ->
+        raise_error ~kind:Gdb_start_error "%s failed to start (exit code %d)"
+          gdb_path code
+    | Unix.Unix_error (error, _, _) ->
+        raise_error ~kind:Gdb_start_error "%s failed to start (%s)" gdb_path
+          (Unix.error_message error)
   in
   let ctx =
     Cobol_debugger.Context.create ~gdb ~debuggee_kind ~map
@@ -62,32 +48,85 @@ let spawn_gdb (session : Session.t) ~debuggee_kind ~cwd ~env ~target ?target_arg
   in
   session.debug_ctx <- Some ctx;
   Event_handlers.setup session ctx;
-  let%lwt () = Gdb_lwt.Commands.load_program gdb ~cwd ~source_dirs:map.source_dirs ~env
-      ?inferior_tty:(Option.map (Filename.concat "/dev") session.terminal.tty_name)
-      ~new_console:session.terminal.new_console ?args program in
+  let%lwt () = Gdb_lwt.Commands.set_source_directories gdb map.source_dirs in
   Lwt.return ctx
+
+(* [program_to_run args] is the executable to run with its arguments:
+   [args.program], or [cobcrun] with the module of the same name. Unless
+   [args.use_cobcrun] tells, [cobcrun] is used if there is a module but no
+   executable. *)
+let program_to_run (args : Launch_command.Arguments.t) =
+  let executable =
+    (* GDB looks for a name without directory in the PATH *)
+    if Filename.is_implicit args.program
+    then Filename.concat Filename.current_dir_name args.program
+    else args.program
+  in
+  let executable =
+    if Sys.win32 && not (Filename.check_suffix executable ".exe")
+    then executable ^ ".exe" else executable
+  in
+  let module_extensions =
+    (* the extensions of GnuCOBOL modules (COB_MODULE_EXT) *)
+    if Sys.win32 || Sys.cygwin then [ ".dll" ] else [ ".so"; ".dylib" ]
+  in
+  let executable_exists = Sys.file_exists executable in
+  let module_exists =
+    List.exists (fun ext -> Sys.file_exists (args.program ^ ext))
+      module_extensions
+  in
+  let use_cobcrun =
+    match args.use_cobcrun with
+    | Some false when not executable_exists ->
+        raise_error ~kind:Program_not_found
+          "Cannot find the executable '%s'" executable
+    | Some true when not module_exists ->
+        raise_error ~kind:Program_not_found
+          "Cannot find a module for program '%s'" args.program
+    | Some use_cobcrun -> use_cobcrun
+    | None when executable_exists -> false
+    | None when module_exists -> true
+    | None ->
+        raise_error ~kind:Program_not_found
+          "Cannot find an executable or a module for program '%s'"
+          args.program
+  in
+  if use_cobcrun then
+    (* cobcrun looks for its module from the working directory of the
+       program, not from the one of GDB *)
+    let module_file =
+      if Filename.is_relative args.program
+      then Filename.concat (Sys.getcwd ()) args.program
+      else args.program
+    in
+    match args.entry_point with
+    | Some entry_point ->
+        (args.cobcrun_path, "-M" :: module_file :: entry_point :: args.args)
+    | None -> (args.cobcrun_path, module_file :: args.args)
+  else (executable, args.args)
 
 let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
   session.verbose <- args.verbose;
   Log.debug session (fun k ->
       k "Launch arguments: %a" Launch_command.Arguments.pp args);
-  session.no_debug <- Option.value ~default:false args.no_debug;
-  let cwd = Option.value ~default:(Filename.dirname args.target) args.cwd in
-  let cobcrun = if args.use_cobcrun then Some args.cobcrun_path else None in
-  let target =
-    (* TODO: differs from the executable computed in [spawn_gdb] ? *)
-    if args.use_cobcrun then args.target
-    else
-      let target =
-        Unix.realpath (Filename.concat cwd (Filename.basename args.target))
-      in
-      let target = Filename.remove_extension target in
-      if Sys.win32 then target ^ ".exe" else target
+  session.no_debug <- args.no_debug;
+  begin match args.cwd with
+    | Some cwd when not (Sys.file_exists cwd) ->
+        raise_error ~kind:Invalid_working_dir
+          "The requested working directory (%s) does not exist" cwd
+    | _ -> ()
+  end;
+  let program, program_args = program_to_run args in
+  let%lwt () = Terminal.setup session.terminal args.terminal args.program in
+  let%lwt ctx =
+    spawn_gdb session ~debuggee_kind:Launched ~gdb_path:args.gdb_path
+      ~cobol_modules:(args.program :: args.cobol_modules)
+      ~source_dirs:args.source_dirs
   in
-  let%lwt _ =
-    spawn_gdb session ~debuggee_kind:Launched ~cwd ~env:args.env ~target
-      ~target_args:args.arguments ~cobol_modules:(args.target :: args.group)
-      ~source_dirs:args.source_dirs ~cobcrun ~terminal:args.terminal ()
+  let%lwt () =
+    Gdb_lwt.Commands.load_program ctx.gdb ?cwd:args.cwd ~env:args.env
+      ?inferior_tty:(Option.map (Filename.concat "/dev") session.terminal.tty_name)
+      ~new_console:session.terminal.new_console ~args:program_args program
   in
   (* The program is started once the client is done configuring the session
      (see [handle_configuration_done]), so that its breakpoints are set. *)
@@ -97,18 +136,10 @@ let handle_attach (session : Session.t) (args : Attach_command.Arguments.t) =
   session.verbose <- args.verbose;
   Log.debug session (fun k ->
       k "Attach arguments: %a" Attach_command.Arguments.pp args);
-  let cwd = Option.value ~default:(Filename.dirname args.target) args.cwd in
-  let cobcrun = if args.use_cobcrun then Some args.cobcrun_path else None in
-  let target =
-    (* TODO: why file name is different between load and attach ?*)
-    if Filename.is_relative args.target then Filename.concat cwd args.target
-    else args.target
-  in
-  (* TODO: how about .exe under Windows ? *)
+  (* GDB finds the executable from the process *)
   let%lwt ctx =
-    spawn_gdb session ~debuggee_kind:Attached ~cwd ~env:args.env ~target
-      ~cobol_modules:(args.target :: args.group)
-      ~source_dirs:args.source_dirs ~cobcrun ~terminal:No_terminal ()
+    spawn_gdb session ~debuggee_kind:Attached ~gdb_path:args.gdb_path
+      ~cobol_modules:args.cobol_modules ~source_dirs:args.source_dirs
   in
   let%lwt () = match args.pid, args.gdb_server_address with
     | Some pid, _ -> Gdb_lwt.Commands.target_attach ctx.gdb pid

@@ -227,6 +227,10 @@ let pending_stop : Stopped_event.Payload.t option ref = ref None
 (* Number of breakpoint updates the adapter has answered. *)
 let breakpoint_updates = ref 0
 
+(* Commands of the requests the adapter has rejected since the last
+   [stop_debugging], with their errors, latest first. *)
+let failed_requests : (string * Message.t option) list ref = ref []
+
 (* DAP messages are decoded from their JSON text, with the types of the debug
    server *)
 include [%js:
@@ -263,6 +267,15 @@ let on_adapter_message message =
       (match response.command with
        | "setBreakpoints" | "setFunctionBreakpoints" -> incr breakpoint_updates
        | _ -> ());
+      if not response.success then begin
+        let error =
+          match response.body with
+          | `Assoc fields ->
+              Option.map (decode (module Message)) (List.assoc_opt "error" fields)
+          | _ -> None
+        in
+        failed_requests := (response.command, error) :: !failed_requests
+      end;
       (match !pending_stop with
        | Some event
          when response.command = "stackTrace" && response.success ->
@@ -382,25 +395,41 @@ let update_breakpoints f : unit res =
   f ();
   breakpoints_updated ~before ~deadline:(Node.Date.now () +. 3000.)
 
-(** Starts debugging [target] (a source file in [ctx]), with the given
-    breakpoints. *)
-let launch ?(group = []) ?(bps = []) ctx target : unit res =
+(** Waits until the adapter rejects a [command] request, and returns the
+    error it reported, if any. *)
+let failed_request ?(timeout = event_timeout_ms) command : Message.t option res =
+  let deadline = Node.Date.now () +. timeout in
+  let rec wait () =
+    match List.assoc_opt command !failed_requests with
+    | Some error -> ok error
+    | None when Node.Date.now () > deadline ->
+        error "the %s request did not fail" command
+    | None -> Promise.bind wait (sleep 50)
+  in
+  wait ()
+
+(** Starts debugging the program built from [target] (a source file in
+    [ctx]), with the given breakpoints. Paths are absolute, as the session
+    has no workspace folder. *)
+let launch ?(cobol_modules = []) ?(bps = []) ctx target : unit res =
   let open Promise.Result.Syntax in
   add_breakpoints ctx bps;
   let config =
     Vscode.DebugConfiguration.create () ~type_:debug_type ~request:"launch"
       ~name:"debugger test"
-      ~properties:[ "target", [%js.of: string] (path ctx target);
+      ~properties:[ "program", [%js.of: string]
+                      (path ctx (Filename.remove_extension target));
                     "cwd", [%js.of: string] ctx.dir;
-                    "group", [%js.of: string list] group;
+                    "sourceDirs", [%js.of: string list] [ ctx.dir ];
+                    "cobolModules", [%js.of: string list] cobol_modules;
                     "preLaunchTask", [%js.of: string] "" ] in
   let* started = catch (Debug.startDebugging None config) in
   check started "could not start debugging"
 
 (** Like [launch], and waits for the first stop. *)
-let start ?group ?bps ctx target : stop res =
+let start ?cobol_modules ?bps ctx target : stop res =
   let open Promise.Result.Syntax in
-  let* () = launch ?group ?bps ctx target in
+  let* () = launch ?cobol_modules ?bps ctx target in
   next_stop ()
 
 (** Starts debugging the running process [pid] of the program built from
@@ -411,8 +440,8 @@ let attach ?(bps = []) ctx ~pid target : unit res =
   let config =
     Vscode.DebugConfiguration.create () ~type_:debug_type ~request:"attach"
       ~name:"debugger test"
-      ~properties:[ "target", [%js.of: string] (path ctx target);
-                    "cwd", [%js.of: string] ctx.dir;
+      ~properties:[ "cobolModules", [%js.of: string list] [ path ctx target ];
+                    "sourceDirs", [%js.of: string list] [ ctx.dir ];
                     "pid", [%js.of: int] pid ] in
   let* started = catch (Debug.startDebugging None config) in
   check started "could not start debugging"
@@ -457,6 +486,7 @@ let stop_debugging () =
   Queue.clear events;
   pending_stop := None;
   started_sessions := [];
+  failed_requests := [];
   Buffer.clear stdout_buf;
   Buffer.clear console_buf;
   Promise.return ()

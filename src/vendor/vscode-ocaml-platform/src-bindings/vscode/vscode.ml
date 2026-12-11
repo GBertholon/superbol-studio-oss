@@ -3720,7 +3720,7 @@ module DebugAdapterExecutableOptions = struct
         -> ?cwd: string
         -> unit
         -> t
-      [@@js.create]]
+      [@@js.builder]]
 end
 
 module DebugAdapterExecutable = struct

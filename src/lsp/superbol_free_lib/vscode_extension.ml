@@ -123,25 +123,21 @@ let debuggers =
                 "launch": {
                         "required": [],
                         "properties": {
-                                "target": {
+                                "program": {
                                         "type": "string",
-                                        "description": "Path to the executable, or name of the module to launch",
-                                        "default": "${file}"
+                                        "markdownDescription": "Path to the executable to debug, or to the module to run with `cobcrun`, relative to the workspace folder",
+                                        "default": "${fileBasenameNoExtension}"
                                 },
-                                "arguments": {
-                                        "type": "string",
-                                        "description": "Extra arguments for executable",
-                                        "default": null
+                                "args": {
+                                        "type": "array",
+                                        "items": { "type": "string" },
+                                        "description": "List of arguments for the program",
+                                        "default": []
                                 },
                                 "cwd": {
                                         "type": "string",
-                                        "description": "Path to project",
-                                        "default": "${workspaceFolder}"
-                                },
-                                "group": {
-                                        "type": "array",
-                                        "description": "Compilation groups of executable",
-                                        "default": []
+                                        "description": "Working directory of the program, if not the workspace folder",
+                                        "default": null
                                 },
                                 "env": {
                                         "type": "object",
@@ -175,19 +171,35 @@ let debuggers =
                                                 "external"
                                         ]
                                 },
+                                "gdbPath": {
+                                        "type": "string",
+                                        "markdownDescription": "Path to the GDB executable; defaults to the `superbol.debugger.gdbPath` setting",
+                                        "default": null
+                                },
                                 "useCobcrun": {
                                         "type": "boolean",
-                                        "markdownDescription": "Debug the target as a module of `cobcrun`",
-                                        "default": false
+                                        "markdownDescription": "Run the program as a module of `cobcrun`; when absent, guessed from the build outputs (use `cobcrun` if there is a module but no executable)",
+                                        "default": null
                                 },
                                 "cobcrunPath": {
                                         "type": "string",
                                         "markdownDescription": "Path to the GnuCOBOL runtime (typically `cobcrun`)",
                                         "default": null
                                 },
+                                "entryPoint": {
+                                        "type": "string",
+                                        "markdownDescription": "Entry point (`PROGRAM-ID` or `ENTRY`) of the module run with `cobcrun`, if it is not named after the module; when `program` is absent, the first `PROGRAM-ID` of the active file",
+                                        "default": null
+                                },
                                 "sourceDirs": {
                                         "type": "array",
-                                        "markdownDescription": "Where to find the source code, in addition to the current directory.\n\nExample: `[ \"/usr/share/cobol/sources\" ]`",
+                                        "markdownDescription": "Where to find the source code, in addition to the workspace folder.\n\nExample: `[ \"/usr/share/cobol/sources\" ]`",
+                                        "default": []
+                                },
+                                "cobolModules": {
+                                        "type": "array",
+                                        "items": { "type": "string" },
+                                        "description": "COBOL modules to load at debugger startup",
                                         "default": []
                                 }
                         }
@@ -195,31 +207,6 @@ let debuggers =
                 "attach": {
                         "required": [],
                         "properties": {
-                                "target": {
-                                        "type": "string",
-                                        "description": "Path to the executable",
-                                        "default": "${file}"
-                                },
-                                "arguments": {
-                                        "type": "string",
-                                        "description": "Extra arguments (only used when the program is restarted)",
-                                        "default": null
-                                },
-                                "cwd": {
-                                        "type": "string",
-                                        "description": "Path to project",
-                                        "default": "${workspaceFolder}"
-                                },
-                                "group": {
-                                        "type": "array",
-                                        "description": "Compilation groups of executable",
-                                        "default": []
-                                },
-                                "env": {
-                                        "type": "object",
-                                        "markdownDescription": "Environment variables.\n\nExample: `{ \"COB_LIBRARY_PATH\": \"/usr/lib/cobol/modules\" }`",
-                                        "default": null
-                                },
                                 "verbose": {
                                         "type": "boolean",
                                         "description": "Debug interactions with gdb",
@@ -238,61 +225,81 @@ let debuggers =
                                         "markdownDescription": "Address (`host:port`) of a `gdbserver` to connect to, instead of attaching to a local process",
                                         "default": null
                                 },
-                                "useCobcrun": {
-                                        "type": "boolean",
-                                        "markdownDescription": "Debug the target as a module of `cobcrun`",
-                                        "default": false
-                                },
-                                "cobcrunPath": {
+                                "gdbPath": {
                                         "type": "string",
-                                        "markdownDescription": "Path to the GnuCOBOL runtime (typically `cobcrun`)",
+                                        "markdownDescription": "Path to the GDB executable; defaults to the `superbol.debugger.gdbPath` setting",
                                         "default": null
                                 },
                                 "sourceDirs": {
                                         "type": "array",
-                                        "markdownDescription": "Where to find the source code, in addition to the current directory.\n\nExample: `[ \"/usr/share/cobol/sources\" ]`",
+                                        "markdownDescription": "Where to find the source code, in addition to the workspace folder.\n\nExample: `[ \"/usr/share/cobol/sources\" ]`",
                                         "default": []
+                                },
+                                "cobolModules": {
+                                        "type": "array",
+                                        "items": { "type": "string" },
+                                        "description": "COBOL modules to load at debugger startup",
+                                        "default": [ "${file}" ]
                                 }
                         }
                 }
         } |})
       ~configurationSnippets: [
         Manifest.any {| {
-                                "label": "SuperBOL: debug (launch)",
-                                "description": "New SuperBOL launch request",
+                                "label": "SuperBOL: debug current file",
+                                "description": "Build the active file as an executable, and debug it",
                                 "body": {
-                                        "name": "${2:SuperBOL: debug (launch)}",
+                                        "name": "${2:SuperBOL: debug current file}",
                                         "type": "superbol-gdb",
                                         "request": "launch",
-                                        "preLaunchTask": "SuperBOL: build module (debug)",
-                                        "useCobcrun": true,
-                                        "target": "$${_:{file}}",
-                                        "arguments": "",
-                                        "cwd": "$${_:{workspaceFolder}}",
+                                        "preLaunchTask": "SuperBOL: build executable (debug)",
+                                        "useCobcrun": false,
                                         "terminal": true
                                 }
                         } |};
         Manifest.any {| {
-                                "label": "SuperBOL: debug (attach local)",
-                                "description": "Attach to a local debug session",
+                                "label": "SuperBOL: debug current file as a module",
+                                "description": "Build the active file as a module, and debug it with cobcrun",
                                 "body": {
-                                        "name": "${2:SuperBOL: debug (attach local)}",
+                                        "name": "${2:SuperBOL: debug current file as a module}",
                                         "type": "superbol-gdb",
-                                        "request": "attach",
-                                        "target": "$${_:{file}}",
-                                        "cwd": "$${_:{workspaceFolder}}"
+                                        "request": "launch",
+                                        "preLaunchTask": "SuperBOL: build module (debug)",
+                                        "useCobcrun": true,
+                                        "terminal": true
                                 }
                         } |};
         Manifest.any {| {
-                                "label": "SuperBOL: debug (attach remote)",
-                                "description": "Attach to a remote debug session",
+                                "label": "SuperBOL: debug program",
+                                "description": "Debug a program built beforehand",
                                 "body": {
-                                        "name": "${2:SuperBOL: debug (attach remote)}",
+                                        "name": "${2:SuperBOL: debug program}",
+                                        "type": "superbol-gdb",
+                                        "request": "launch",
+                                        "program": "${3:myprogram}",
+                                        "args": [],
+                                        "terminal": true
+                                }
+                        } |};
+        Manifest.any {| {
+                                "label": "SuperBOL: debug running program",
+                                "description": "Attach to a running process, given by its PID",
+                                "body": {
+                                        "name": "${2:SuperBOL: debug running program}",
+                                        "type": "superbol-gdb",
+                                        "request": "attach",
+                                        "cobolModules": [ "$${_:{file}}" ]
+                                }
+                        } |};
+        Manifest.any {| {
+                                "label": "SuperBOL: debug through running gdbserver",
+                                "description": "Connect to a running gdbserver, given by its address",
+                                "body": {
+                                        "name": "${2:SuperBOL: debug through running gdbserver}",
                                         "type": "superbol-gdb",
                                         "request": "attach",
                                         "gdbServerAddress": "${3:host:port}",
-                                        "target": "$${_:{file}}",
-                                        "cwd": "$${_:{workspaceFolder}}"
+                                        "cobolModules": [ "$${_:{file}}" ]
                                 }
                         } |};
       ]
@@ -806,11 +813,11 @@ let manifest =
                              `contributes`) *)
       (* XXX: should we really expect mixed-case file extensions like
          `prog.coB`? *)
-     ::(List.map (fun elt -> "workspaceContains:**/*." ^ elt) cob_extensions_pattern)
+      ::(List.map (fun elt -> "workspaceContains:**/*." ^ elt) cob_extensions_pattern)
       @ [
-      "workspaceContains:{_superbol,superbol.toml}";
-      (* "onDebug"; *) (* <- not relevant yet *)
-    ])
+        "workspaceContains:{_superbol,superbol.toml}";
+        (* "onDebug"; *) (* <- not relevant yet *)
+      ])
     ~extensionKind: [
       "workspace";                                 (* <- run on the workspace *)
     ]

@@ -68,16 +68,19 @@ let gdb_set gdb setting =
 let gdb_set_var gdb name value =
   send_unit_command gdb ~expect:Done "gdb-set var %s=%s" name value
 
-let environment_cd gdb dir =
-  send_unit_command gdb ~expect:Done "environment-cd %s" (quote dir)
+(* Sets the working directory of the target program (unlike [environment-cd], which
+   changes the one of GDB) *)
+let gdb_set_cwd gdb dir =
+  send_unit_command gdb ~expect:Done "gdb-set cwd %s" dir
 
-(* Resets the source path of GDB to [dirs] *)
-let environment_directory_reset gdb dirs =
+let set_source_directories gdb dirs =
   send_unit_command gdb ~expect:Done "environment-directory -r %s"
     (String.concat " " (List.map quote dirs))
 
 let exec_arguments gdb args =
-  send_unit_command gdb ~expect:Done "exec-arguments %s" args
+  (* Each MI parameter is an argument, that GDB quotes for the shell *)
+  send_unit_command gdb ~expect:Done "exec-arguments %s"
+    (String.concat " " (List.map quote args))
 
 let inferior_tty_set gdb tty =
   send_unit_command gdb ~expect:Done "inferior-tty-set %s" (quote tty)
@@ -85,10 +88,13 @@ let inferior_tty_set gdb tty =
 let file_exec_and_symbols gdb file =
   send_unit_command gdb ~expect:Done "file-exec-and-symbols %s" (quote file)
 
-let load_program gdb ~cwd ?(source_dirs = []) ?(env = []) ?inferior_tty
-    ?(new_console = false) ?args program =
-  let%lwt () = environment_cd gdb cwd in
-  let%lwt () = environment_directory_reset gdb source_dirs in
+let load_program gdb ?cwd ?(env = []) ?inferior_tty ?(new_console = false)
+    ?args program =
+  let%lwt () =
+    match cwd with
+    | Some cwd -> gdb_set_cwd gdb cwd
+    | None -> Lwt.return_unit
+  in
   let%lwt () =
     (* NOTE: there is no MI command for the environment of the program *)
     Lwt_list.iter_s

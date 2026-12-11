@@ -63,7 +63,7 @@ let calls = program "calls" [
 let caller = "caller.cbl"
 let callee = "callee.cbl"
 
-let start_calls ctx bps = start ctx caller ~group:[callee] ~bps
+let start_calls ctx bps = start ctx caller ~cobol_modules:[callee] ~bps
 
 let expect_at ~what file line stop =
   check (file_of stop = Some file && line_of stop = line)
