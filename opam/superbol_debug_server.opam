@@ -55,6 +55,7 @@ depends: [
   "logs" {}
   "gdb_lwt" {= version}
   "fmt" {>= "0.11.0"}
+  "ez_pipe" {= version}
   "dap" {>= "1.1.0"}
   "cobol_debugger" {= version}
   "angstrom" {>= "0.16.1"}

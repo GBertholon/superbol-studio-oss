@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-1ae520ad908a8a507d20ac2ce0c4570f:.
+1405392fa7472e81520aabb2d124446a:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -20,7 +20,7 @@ c45749b93d3b3ea32e8b56a62ad2bf92:.github/workflows/workflow.yml
 
 # begin context for Makefile
 # file Makefile
-841b3913001456d583d49199abcd6366:Makefile
+0ccfcc95390d4bdb8da8ba1762eb0776:Makefile
 # end context for Makefile
 
 # begin context for docs/README.txt
@@ -57,7 +57,7 @@ ac156313d636d065df232dfcdd2572e4:drom.toml
 
 # begin context for dune-project
 # file dune-project
-0df5bc7143d257814dcd5bd588086b81:dune-project
+2b03f892d07ff479f5f80b7a00271c44:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -200,6 +200,11 @@ e078c611a887dd36948a903a0f14adc0:opam/cobol_ptree.opam
 769a0ea1597f0450689e716672d18e3d:opam/ez_call.opam
 # end context for opam/ez_call.opam
 
+# begin context for opam/ez_pipe.opam
+# file opam/ez_pipe.opam
+8d15c1c358a97c5e75f4f1f3d8e63b2d:opam/ez_pipe.opam
+# end context for opam/ez_pipe.opam
+
 # begin context for opam/ez_toml.opam
 # file opam/ez_toml.opam
 57dee8b56d6ee0b3d77f956abe45dd00:opam/ez_toml.opam
@@ -287,7 +292,7 @@ ff8cba3873fe5f1e018ab1512a3da22a:opam/superbol_cache.opam
 
 # begin context for opam/superbol_debug_server.opam
 # file opam/superbol_debug_server.opam
-9eb9e24768a1fa18686d942885d2b17d:opam/superbol_debug_server.opam
+26e420698a3c5b5d4b6155db5185bd45:opam/superbol_debug_server.opam
 # end context for opam/superbol_debug_server.opam
 
 # begin context for opam/superbol_free_lib.opam
@@ -590,6 +595,16 @@ c23e97138596eb4b105af880febfa1c1:src/dap/cobol_debugger/index.mld
 a18438bf6e347bb93779045b0a7006d1:src/dap/cobol_debugger/version.mlt
 # end context for src/dap/cobol_debugger/version.mlt
 
+# begin context for src/dap/ez_pipe/dune
+# file src/dap/ez_pipe/dune
+72d752af5746fb46c7a11517b2cc3143:src/dap/ez_pipe/dune
+# end context for src/dap/ez_pipe/dune
+
+# begin context for src/dap/ez_pipe/index.mld
+# file src/dap/ez_pipe/index.mld
+3b85f5bd25f50c881a4340936a2a3e0d:src/dap/ez_pipe/index.mld
+# end context for src/dap/ez_pipe/index.mld
+
 # begin context for src/dap/gdb_lwt/dune
 # file src/dap/gdb_lwt/dune
 115ac6ba8fa3f104401f947d6af61889:src/dap/gdb_lwt/dune
@@ -607,7 +622,7 @@ a18438bf6e347bb93779045b0a7006d1:src/dap/gdb_lwt/version.mlt
 
 # begin context for src/dap/superbol_debug_server/dune
 # file src/dap/superbol_debug_server/dune
-bfec5ab2bbfd82d859b63cdfaa362283:src/dap/superbol_debug_server/dune
+e993e70f826ddd13b7b963774746e983:src/dap/superbol_debug_server/dune
 # end context for src/dap/superbol_debug_server/dune
 
 # begin context for src/dap/superbol_debug_server/index.mld

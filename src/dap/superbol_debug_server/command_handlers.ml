@@ -117,7 +117,12 @@ let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
     | _ -> ()
   end;
   let program, program_args = program_to_run args in
-  let%lwt () = Terminal.setup session.terminal args.terminal args.program in
+  let%lwt terminal = Terminal.setup args.terminal args.program in
+  session.terminal <- Some terminal;
+  session.program_output_sent <-
+    Lwt_stream.iter_s
+      (fun (kind, line) -> Event_handlers.on_output_event session kind line)
+      (Terminal.program_output terminal);
   let%lwt ctx =
     spawn_gdb session ~debuggee_kind:Launched ~gdb_path:args.gdb_path
       ~cobol_modules:(args.program :: args.cobol_modules)
@@ -125,8 +130,7 @@ let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
   in
   let%lwt () =
     Gdb_lwt.Commands.load_program ctx.gdb ?cwd:args.cwd ~env:args.env
-      ?inferior_tty:(Option.map (Filename.concat "/dev") session.terminal.tty_name)
-      ~new_console:session.terminal.new_console ~args:program_args program
+      ~io:(Terminal.inferior_io terminal) ~args:program_args program
   in
   (* The program is started once the client is done configuring the session
      (see [handle_configuration_done]), so that its breakpoints are set. *)
@@ -491,7 +495,9 @@ let handle_configuration_done (session : Session.t)
       if ctx.started then Lwt.return_unit
       else
         let%lwt () = Cobol_debugger.Execution.start ctx in
-        Terminal.clear session.terminal)
+        match session.terminal with
+        | Some terminal -> Terminal.clear terminal
+        | None -> Lwt.return_unit)
 
 let handle_set_variable (session : Session.t)
     (args : Set_variable_command.Arguments.t) =

@@ -30,7 +30,11 @@ type t = {
   mutable debug_ctx : Cobol_debugger.Context.t option;
   (* Set by launch: the program runs without debugging *)
   mutable no_debug : bool;
-  terminal : Terminal.t;
+  (* Set by launch *)
+  mutable terminal : Terminal.t option;
+  (* Resolved once the outputs of the program, if they do not go to a
+     terminal, are sent to the client *)
+  mutable program_output_sent : unit Lwt.t;
   show_details : bool;
   variable_handles : (int_or_string * var_cat) Handles.t;
   mutable global_variables : Types.Debugger_variable.t list Lwt.t IntMap.t;
@@ -43,7 +47,8 @@ let create client =
     verbose = false;
     debug_ctx = None;
     no_debug = false;
-    terminal = Terminal.create ();
+    terminal = None;
+    program_output_sent = Lwt.return_unit;
     variable_handles = Handles.create Handles.var_handles_start;
     global_variables = IntMap.empty;
     show_details = true;

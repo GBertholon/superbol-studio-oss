@@ -57,6 +57,7 @@ depends: [
   "logs-windows" {}
   "gdb_lwt-windows" {= version}
   "fmt-windows" {>= "0.11.0"}
+  "ez_pipe-windows" {= version}
   "dap-windows" {>= "1.1.0"}
   "cobol_debugger-windows" {= version}
   "angstrom-windows" {>= "0.16.1"}

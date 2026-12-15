@@ -1114,6 +1114,7 @@
    logs
    (gdb_lwt (= :version))
    (fmt ( >= 0.11.0 ))
+   (ez_pipe (= :version))
    (dap ( >= 1.1.0 ))
    (cobol_debugger (= :version))
    (angstrom ( >= 0.16.1 ))
@@ -1157,6 +1158,22 @@
    (ocaml (>= 4.14.2))
    (ocplib_stuff (and (>= 0.4.0) (< 1.0.0)))
    (lwt (and ( >= 5 )( < 5.9 )))
+   odoc
+   (dune (and ( >= 3.17.0 )( < 3.19.0 )))
+  )
+ )
+
+(package
+ (name ez_pipe)
+ (synopsis "Named pipes on Unix and Windows")
+ (description "SuperBOL Studio OSS is a new platform for COBOL")
+ 
+  (sites
+    
+  )
+
+ (depends
+   (ocaml (>= 4.14.2))
    odoc
    (dune (and ( >= 3.17.0 )( < 3.19.0 )))
   )

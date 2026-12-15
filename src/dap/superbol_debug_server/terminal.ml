@@ -16,13 +16,19 @@
 
 module Util = Cobol_debugger.Util
 
-type t = {
-  (* Unique id, to find the terminal *)
-  id : int;
-  mutable tty_name : string option;
-  mutable tty_pid : int option;
-  mutable new_console : bool;
-}
+type t =
+  (* External terminal: its tty, and the process that runs it *)
+  | Tty of { name : string; pid : int }
+  (* New console, on Windows *)
+  | New_console
+  (* The program writes to named pipes that the server reads *)
+  | Output_pipes of {
+      stdout : Ez_pipe.t;
+      stderr : Ez_pipe.t;
+      (* Lines of the outputs of the program, closed when it closes both
+         pipes *)
+      stream : (Gdb_lwt.Types.output_kind * string) Lwt_stream.t;
+    }
 
 (* Unique session ID to distinguish external terminals.
    In practice we will rarely have more than
@@ -34,9 +40,6 @@ let gen_id =
     if !counter >= 512 then counter := 1;
     (!counter * 4194304) + Unix.getpid ()
 
-let create () =
-  { id = gen_id (); tty_name = None; tty_pid = None; new_console = false }
-
 type system = Unix | Windows | Macos
 
 let detect_system () =
@@ -44,14 +47,14 @@ let detect_system () =
 
 let re_ps_line = Str.regexp_case_fold {|\([^ 	]*\)[ 	]+\([0-9]+\)[ 	]+\(.*\)|}
 
-let find_tty term : (string * int) option Lwt.t =
+let find_tty id : (string * int) option Lwt.t =
   let tty_prefix =
     match detect_system () with
     | Unix -> "pts/"
     | Macos -> "ttys"
     | Windows -> assert false
   in
-  let sleep_val = string_of_int term.id in
+  let sleep_val = string_of_int id in
   let command = Lwt_process.shell "ps -A -o tty,pid,command" in
   Lwt_process.with_process command @@ fun process ->
   let%lwt lines = Lwt_io.read_lines process#stdout |> Lwt_stream.to_list in
@@ -70,25 +73,57 @@ let find_tty term : (string * int) option Lwt.t =
       else None)
   |> Lwt.return
 
-let find_tty_retry term =
+let find_tty_retry id =
   let rec loop tries : (string * int) option Lwt.t =
     if tries <= 0 then Lwt.return None
     else
-      match%lwt Lwt_unix.with_timeout 0.3 @@ fun () -> find_tty term with
+      match%lwt Lwt_unix.with_timeout 0.3 @@ fun () -> find_tty id with
       | exception Lwt_unix.Timeout -> loop (tries - 1)
       | None -> loop (tries - 1)
       | Some _ as r -> Lwt.return r
   in
   loop 15
 
-(* [setup term kind target] opens a terminal of [kind] for the program
-   [target] *)
-let setup term (kind : Custom_protocol.Terminal_option.t) target : unit Lwt.t =
+(* [read_output kind pipe] is the stream of the lines that the program writes
+   to [pipe], with [kind], closed when the program closes it *)
+let read_output kind pipe =
+  let stream, push = Lwt_stream.create () in
+  Lwt.async (fun () ->
+      match%lwt Lwt_preemptive.detach Ez_pipe.wait_writer pipe with
+      | exception Unix.Unix_error _ ->
+          (* The pipe was deleted before the program started *)
+          push None;
+          Lwt.return_unit
+      | fd ->
+          let ic = Lwt_io.of_unix_fd ~mode:Input fd in
+          let%lwt () =
+            Lwt_stream.iter
+              (fun line -> push (Some (kind, line)))
+              (Lwt_io.read_lines ic)
+          in
+          push None;
+          Lwt_io.close ic);
+  stream
+
+(* [setup kind target] opens a terminal of [kind] for the program [target].
+   Without terminal, or if its tty is not found, the output of the program
+   goes to a pipe instead *)
+let setup (kind : Custom_protocol.Terminal_option.t) target : t Lwt.t =
+  let output_pipes () =
+    let stdout = Ez_pipe.create () in
+    let stderr = Ez_pipe.create () in
+    let stream =
+      Lwt_stream.choose
+        [
+          read_output Gdb_lwt.Types.Program_stdout stdout;
+          read_output Gdb_lwt.Types.Program_stderr stderr;
+        ]
+    in
+    Lwt.return (Output_pipes { stdout; stderr; stream })
+  in
   match kind with
-  | No_terminal -> Lwt.return ()
-  | External when Sys.win32 ->
-      term.new_console <- true;
-      Lwt.return ()
+  | No_terminal -> output_pipes ()
+  | External when Sys.win32 -> Lwt.return New_console
   | _ when Sys.win32 ->
       Custom_protocol.raise_error ~kind:Invalid_configuration
         "Only the external terminal is available on Windows"
@@ -99,7 +134,8 @@ let setup term (kind : Custom_protocol.Terminal_option.t) target : unit Lwt.t =
         else target
       in
       let title = "GnuCOBOL Debug - " ^ disp_target in
-      let sleep_cmd = "sleep " ^ string_of_int term.id in
+      let id = gen_id () in
+      let sleep_cmd = "sleep " ^ string_of_int id in
       let cmd, args =
         match kind with
         | Gnome_terminal ->
@@ -139,24 +175,42 @@ let setup term (kind : Custom_protocol.Terminal_option.t) target : unit Lwt.t =
               |] )
         | No_terminal -> assert false (* handled above *)
       in
-      (* FIXME: ignore stdio *)
       let _process = Lwt_process.open_process (cmd, args) in
       (* FIXME: wait for the spawn? *)
-      match%lwt find_tty_retry term with
-      | Some (tty, pid) ->
-          term.tty_name <- Some tty;
-          term.tty_pid <- Some pid;
-          Lwt.return_unit
-      | None -> Lwt.return_unit)
+      match%lwt find_tty_retry id with
+      | Some (name, pid) -> Lwt.return (Tty { name; pid })
+      | None -> output_pipes ())
 
 (* NOTE: this clears the terminal upon start, to hide a GDB warning *)
 let clear term =
-  match term.tty_name with
-  | None -> Lwt.return_unit
-  | Some tty_name ->
-      Lwt_io.with_file ~mode:Output (Filename.concat "/dev" tty_name)
+  match term with
+  | New_console | Output_pipes _ -> Lwt.return_unit
+  | Tty { name; _ } ->
+      Lwt_io.with_file ~mode:Output (Filename.concat "/dev" name)
       @@ fun oc -> Lwt_io.write oc "\x1B[2J\x1B[H"
 
 (* TODO: closing the terminal of the program belongs to the code that opened
    it (see [setup]), which should do it on the [Terminated] event. *)
-let close term = Option.iter (fun pid -> Unix.kill pid Sys.sigterm) term.tty_pid
+let close term =
+  match term with
+  | Tty { pid; _ } -> Unix.kill pid Sys.sigterm
+  | New_console -> ()
+  | Output_pipes { stdout; stderr; _ } ->
+      Ez_pipe.delete stdout;
+      Ez_pipe.delete stderr
+
+(* Standard streams of the program, for GDB *)
+let inferior_io term : Gdb_lwt.Commands.inferior_io =
+  match term with
+  | Tty { name; _ } -> Tty (Filename.concat "/dev" name)
+  | New_console -> New_console
+  | Output_pipes { stdout; stderr; _ } ->
+      Redirect_outputs
+        { stdout = Ez_pipe.path stdout; stderr = Ez_pipe.path stderr }
+
+(* Lines of the outputs of the program that do not go to a terminal, with
+   their kind; the stream ends when the program has closed its outputs *)
+let program_output term =
+  match term with
+  | Tty _ | New_console -> Lwt_stream.of_list []
+  | Output_pipes { stream; _ } -> stream

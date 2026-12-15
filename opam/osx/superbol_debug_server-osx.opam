@@ -57,6 +57,7 @@ depends: [
   "logs-osx" {}
   "gdb_lwt-osx" {= version}
   "fmt-osx" {>= "0.11.0"}
+  "ez_pipe-osx" {= version}
   "dap-osx" {>= "1.1.0"}
   "cobol_debugger-osx" {= version}
   "angstrom-osx" {>= "0.16.1"}

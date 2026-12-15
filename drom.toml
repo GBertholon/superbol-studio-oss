@@ -490,3 +490,7 @@ dir = "src/dap/cobol_debugger"
 dir = "src/dap/gdb_lwt"
 # edit 'src/dap/gdb_lwt/package.toml' for package-specific options
 
+[[package]]
+dir = "src/dap/ez_pipe"
+# edit 'src/dap/ez_pipe/package.toml' for package-specific options
+

@@ -77,10 +77,23 @@ let set_source_directories gdb dirs =
   send_unit_command gdb ~expect:Done "environment-directory -r %s"
     (String.concat " " (List.map quote dirs))
 
-let exec_arguments gdb args =
-  (* Each MI parameter is an argument, that GDB quotes for the shell *)
-  send_unit_command gdb ~expect:Done "exec-arguments %s"
-    (String.concat " " (List.map quote args))
+let exec_arguments gdb ?input_file ?output_file ?(output_append = false)
+    ?error_file ?(error_append = false) args =
+  (* The text is passed as is to the shell (or to CreateProcess on Windows),
+     so the arguments and files are quoted for it, and not as MI strings *)
+  let redirections =
+    List.filter_map
+      (fun (op, file) ->
+         Option.map (fun file -> op ^ " " ^ Filename.quote file) file)
+      [
+        ("<", input_file);
+        ((if output_append then ">>" else ">"), output_file);
+        ((if error_append then "2>>" else "2>"), error_file);
+      ]
+  in
+  send_unit_command gdb ~expect:Done "exec-arguments %s %s"
+    (String.concat " " (List.map Filename.quote args))
+    (String.concat " " redirections)
 
 let inferior_tty_set gdb tty =
   send_unit_command gdb ~expect:Done "inferior-tty-set %s" (quote tty)
@@ -88,8 +101,12 @@ let inferior_tty_set gdb tty =
 let file_exec_and_symbols gdb file =
   send_unit_command gdb ~expect:Done "file-exec-and-symbols %s" (quote file)
 
-let load_program gdb ?cwd ?(env = []) ?inferior_tty ?(new_console = false)
-    ?args program =
+type inferior_io =
+  | Tty of string
+  | New_console
+  | Redirect_outputs of { stdout : string; stderr : string }
+
+let load_program gdb ?cwd ?(env = []) ~io ?(args = []) program =
   let%lwt () =
     match cwd with
     | Some cwd -> gdb_set_cwd gdb cwd
@@ -101,19 +118,21 @@ let load_program gdb ?cwd ?(env = []) ?inferior_tty ?(new_console = false)
       (fun (name, value) -> gdb_set gdb ("environment " ^ name ^ "=" ^ value))
       env
   in
-  let%lwt () =
-    match args with
-    | Some args -> exec_arguments gdb args
-    | None -> Lwt.return_unit
-  in
   let%lwt () = file_exec_and_symbols gdb program in
-  match inferior_tty, new_console with
-  | _, true -> gdb_set gdb "new-console on"
-  | Some tty, false -> inferior_tty_set gdb tty
-  | None, false ->
-      (* NOTE: the program must not write to the output of GDB *)
-      (* TODO: Win32 *)
-      inferior_tty_set gdb "/dev/null"
+  match io with
+  | Tty tty ->
+      let%lwt () = exec_arguments gdb args in
+      inferior_tty_set gdb tty
+  | New_console ->
+      let%lwt () = exec_arguments gdb args in
+      gdb_set gdb "new-console on"
+  | Redirect_outputs { stdout; stderr } ->
+      (* The program must not read the input of GDB. Its outputs are appended
+         to the files, since truncating them may fail on Windows named
+         pipes *)
+      let null = if Sys.win32 then "NUL" else "/dev/null" in
+      exec_arguments gdb args ~input_file:null ~output_file:stdout
+        ~output_append:true ~error_file:stderr ~error_append:true
 
 let interpreter_exec_console gdb command =
   send_unit_command gdb ~expect:Done "interpreter-exec console %s"
