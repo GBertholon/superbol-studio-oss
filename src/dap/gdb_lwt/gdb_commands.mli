@@ -34,20 +34,25 @@ val set_source_directories : Gdb_process.t -> string list -> unit Lwt.t
 
 (** {2 Program} *)
 
-(** [load_program gdb ?cwd ?env ?inferior_tty ?new_console ?args program]
-    sets GDB up to debug the executable [program], without running it.
+(** How do we handle the inferior program IO *)
+type inferior_io =
+  | Tty of string  (** Use the Unix TTY at the given path *)
+  | New_console    (** Use a new console (only on Windows) *)
+  | Redirect_outputs of { stdout : string; stderr : string }
+  (** The standard input is the null device, and the standard and error
+      outputs are appended to the given files *)
+
+(** [load_program gdb ?cwd ?env ~io ?args program] sets GDB up to debug the
+    executable [program], without running it.
 
     The program runs in the directory [cwd] (by default, the working directory
-    of GDB), with the variables of [env] added to its environment, and with the
-    arguments [args].
-    Its terminal is [inferior_tty] ([/dev/null] by default), or a new console
-    on Windows if [new_console] is true. *)
+    of GDB), with the variables of [env] added to its environment, the
+    arguments [args], and its standard streams set by [io]. *)
 val load_program
   : Gdb_process.t
   -> ?cwd:string
   -> ?env:(string * string) list
-  -> ?inferior_tty:string
-  -> ?new_console:bool
+  -> io:inferior_io
   -> ?args:string list
   -> string
   -> unit Lwt.t

@@ -16,3 +16,11 @@
 
 (** [setup session ctx] sets the handlers for GDB events. *)
 val setup: Session.t -> Cobol_debugger.Context.t -> unit
+
+(** [on_output_event session kind output] sends [output] to the client, as a
+    line of the category of [kind]. *)
+val on_output_event
+  : Session.t
+  -> Gdb_lwt.Types.output_kind
+  -> string
+  -> unit Lwt.t

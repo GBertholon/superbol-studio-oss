@@ -56,6 +56,7 @@ skip = ["main.ml"]
 angstrom = ">=0.16.1"
 ocplib_stuff = "0.4.0"
 cobol_debugger = "version"
+ez_pipe = "version"
 gdb_lwt = "version"
 yojson = ">=2.2"
 [dependencies.dap]

@@ -22,6 +22,12 @@ open Debug_protocol
 let on_program_exit (session : Session.t) gdb exit_code =
   Log.debug session (fun k -> k "Program exited with code %d" exit_code);
   let%lwt () =
+    (* The outputs of the program end once it has closed them, unless a
+       process that it started keeps them open: then, the rest of the output
+       may come after [Exited] *)
+    Lwt.choose [ session.program_output_sent; Lwt_unix.sleep 1. ]
+  in
+  let%lwt () =
     Debug_rpc.send_event session.client (module Exited_event)
       (Exited_event.Payload.make ~exit_code)
   in
@@ -100,7 +106,7 @@ let on_event session ctx (event : event) =
   | Output (kind, output) -> on_output_event session kind output
 
 let on_gdb_exit (session : Session.t) _exit_code =
-  Terminal.close session.terminal;
+  Option.iter Terminal.close session.terminal;
   Debug_rpc.send_event session.client (module Terminated_event)
     (Terminated_event.Payload.make ())
 

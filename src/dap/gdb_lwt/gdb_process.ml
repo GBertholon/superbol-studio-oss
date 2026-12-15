@@ -178,8 +178,9 @@ let spawn ~logger ~gdb_path =
   let stdout = read_lines process#stdout (on_gdb_output gdb ~push ~on_prompt) in
   let stderr =
     read_lines process#stderr (fun line ->
-        (* TODO: check that this is indeed the output of the debuggee *)
-        push (Some (Output (Program_stderr, line ^ "\n"))))
+        (* The program never writes there: its outputs go to a terminal, or
+           are redirected (see [Gdb_commands.load_program]) *)
+        push (Some (Output (Log, line ^ "\n"))))
   in
   Lwt.async (fun () ->
       let%lwt () = Lwt.join [ stdout; stderr ] in
