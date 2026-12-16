@@ -144,15 +144,15 @@ let debuggers =
                                         "markdownDescription": "Environment variables.\n\nExample: `{ \"COB_LIBRARY_PATH\": \"/usr/lib/cobol/modules\" }`",
                                         "default": null
                                 },
-                                "coverage": {
-                                        "type": "boolean",
-                                        "description": "Enable code coverage",
-                                        "default": false
-                                },
                                 "verbose": {
                                         "type": "boolean",
                                         "description": "Debug interactions with gdb",
                                         "default": false
+                                },
+                                "displayVariableAttributes": {
+                                        "type": "boolean",
+                                        "markdownDescription": "Display storage property and field attributes (e.g. size of alphanumerics, digits and scale of numerics); defaults to the `superbol.debugger.displayVariableAttributes` setting",
+                                        "default": null
                                 },
                                 "terminal": {
                                         "type": [
@@ -211,6 +211,11 @@ let debuggers =
                                         "type": "boolean",
                                         "description": "Debug interactions with gdb",
                                         "default": false
+                                },
+                                "displayVariableAttributes": {
+                                        "type": "boolean",
+                                        "markdownDescription": "Display storage property and field attributes (e.g. size of alphanumerics, digits and scale of numerics); defaults to the `superbol.debugger.displayVariableAttributes` setting",
+                                        "default": null
                                 },
                                 "pid": {
                                         "type": [

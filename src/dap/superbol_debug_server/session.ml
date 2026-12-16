@@ -35,13 +35,13 @@ type t = {
   (* Resolved once the outputs of the program, if they do not go to a
      terminal, are sent to the client *)
   mutable program_output_sent : unit Lwt.t;
-  show_details : bool;
+  (* Set by launch or attach *)
+  mutable display_variable_attributes : bool;
   variable_handles : (int_or_string * var_cat) Handles.t;
   mutable global_variables : Types.Debugger_variable.t list Lwt.t IntMap.t;
 }
 
 let create client =
-  (* let show_details = Settings.displayVariableAttributes () in *)
   {
     client;
     verbose = false;
@@ -49,9 +49,9 @@ let create client =
     no_debug = false;
     terminal = None;
     program_output_sent = Lwt.return_unit;
+    display_variable_attributes = false;
     variable_handles = Handles.create Handles.var_handles_start;
     global_variables = IntMap.empty;
-    show_details = true;
   }
 
 (* [f ctx], or fails with a [Not_started] error if GDB is not started *)
