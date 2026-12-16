@@ -41,6 +41,10 @@ let spawn_gdb (session : Session.t) ~debuggee_kind ~gdb_path ~cobol_modules
     | Unix.Unix_error (error, _, _) ->
         raise_error ~kind:Gdb_start_error "%s failed to start (%s)" gdb_path
           (Unix.error_message error)
+    | Gdb_lwt.Process.Cygwin_gdb ->
+        raise_error ~kind:Gdb_start_error
+          "%s is a Cygwin GDB, that this build of SuperBOL does not support: \
+           use a MinGW GDB (for instance, from MSYS2)" gdb_path
   in
   let ctx =
     Cobol_debugger.Context.create ~gdb ~debuggee_kind ~map

@@ -89,14 +89,25 @@ let filter_lines sm f =
     cob_to_c = filter_lines_aux sm.cob_to_c f;
   }
 
-(* On Win32, if a filename exists both as uppercase and lowercase,
-   use the lowercase name, otherwise use the name as provided *)
-let normalize_existing_filename f =
-  if f <> "" && Sys.win32 then
-    let lc = String.lowercase_ascii f in
-    let uc = String.uppercase_ascii f in
-    if Sys.file_exists lc && Sys.file_exists uc then lc else f
-  else f
+(* On Windows, the same file may be named in several ways: with either
+   separator, any case, or short (8.3) directory names, by GDB, the client,
+   and the generated C files. [normalize_filename f] is then the real path of
+   the file [f] (with backslashes, long names and their actual case), or [f]
+   with backslashes if it does not exist. It is [f] on other systems. *)
+let normalize_filename =
+  let cache = Hashtbl.create 17 in
+  fun f ->
+    if f = "" || not Sys.win32 then f
+    else
+      match Hashtbl.find_opt cache f with
+      | Some path -> path
+      | None -> (
+          let f' = String.map (function '/' -> '\\' | c -> c) f in
+          match Unix.realpath f' with
+          | path ->
+              Hashtbl.add cache f path;
+              path
+          | exception Unix.Unix_error _ -> f')
 
 (* returns only the filename (no path) *)
 let get_c_file f = Filename.remove_extension (Filename.basename f) ^ ".c"
@@ -156,7 +167,7 @@ let rec create cwd cob_files source_dirs =
       (fun sd ->
          let sd = if Filename.is_relative sd then cwd // sd else sd in
          if Sys.file_exists sd then
-           Some (normalize_existing_filename (Unix.realpath sd))
+           Some (normalize_filename (Unix.realpath sd))
          else None)
       source_dirs
   in
@@ -172,7 +183,7 @@ and lookup_source_file sm file =
   List.find_map
     (fun sd ->
        let file_path = Filename.concat sd file in
-       if Sys.file_exists file_path then Some (normalize_existing_filename file_path)
+       if Sys.file_exists file_path then Some (normalize_filename file_path)
        else None)
     sm.source_dirs
 
@@ -207,7 +218,7 @@ and ensure_absolute sm c_file =
   in
   let basename = Filename.basename c_file in
   let cleaned_file = Util.remove_after_and_including basename ".c" in
-  (normalize_existing_filename c_file, cleaned_file)
+  (normalize_filename c_file, cleaned_file)
 
 and register sm c_file = parse sm c_file
 
@@ -263,7 +274,7 @@ and parse sm c_file =
                in
                let cob_file =
                  if Sys.file_exists cob_file then
-                   normalize_existing_filename cob_file
+                   normalize_filename cob_file
                  else Util.unopt_string (lookup_source_file sm filebase)
                in
                (sm, gacc, { lacc with cob_file })
@@ -440,7 +451,7 @@ let find_global_by_c sm ?c_file c_name =
     match c_file with
     | None | Some "" -> c_name
     | Some c_file ->
-        let c_file = normalize_existing_filename c_file in
+        let c_file = normalize_filename c_file in
         c_scope ("'" ^ c_file ^ "'") c_name
   in
   StringMap.find_opt (scope global_namespace c_name_full) sm.vars_by_c
@@ -464,7 +475,7 @@ let find_global_by_cobol sm ?c_file cob_name =
     match c_file with
     | None | Some "" -> global_namespace ^ "."
     | Some c_file ->
-        let c_file = normalize_existing_filename c_file in
+        let c_file = normalize_filename c_file in
         scope global_namespace ("'" ^ c_file ^ "'") ^ "."
   in
   let suffix = "." ^ String.uppercase_ascii cob_name in
@@ -474,19 +485,19 @@ let find_global_by_cobol sm ?c_file cob_name =
   |> StringMap.choose_opt |> Option.map snd
 
 let has_line_cobol sm c_file c_line =
-  let c_file = normalize_existing_filename c_file in
   let c_file = if Filename.is_relative c_file then sm.cwd // c_file else c_file in
+  let c_file = normalize_filename c_file in
   StringMap.exists
     (fun c_file' imap -> c_file = c_file' && IntMap.mem c_line imap)
     sm.c_to_cob
 
 let get_line_cobol sm c_file c_line =
-  let c_file = normalize_existing_filename c_file in
+  let c_file = normalize_filename c_file in
   Option.bind (StringMap.find_opt c_file sm.c_to_cob) (fun imap ->
       IntMap.find_opt c_line imap)
 
 let has_line_subroutine sm c_file c_line =
-  let c_file = normalize_existing_filename c_file in
+  let c_file = normalize_filename c_file in
   get_line_cobol sm c_file c_line
   |> Option.fold ~none:(-1) ~some:(fun l -> l.end_perform_line)
 
@@ -496,7 +507,7 @@ let has_line_subroutine sm c_file c_line =
 (*     ) sm.cob_to_c *)
 
 let get_line_c sm cob_file cob_line =
-  let cob_file = normalize_existing_filename cob_file in
+  let cob_file = normalize_filename cob_file in
   Option.bind (StringMap.find_opt cob_file sm.cob_to_c) (fun imap ->
       IntMap.find_opt cob_line imap)
 
