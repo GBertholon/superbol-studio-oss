@@ -66,9 +66,21 @@ module DebugAdapterTrackerFactory = struct
   ]
 end
 
+(** The thread or stack frame that VS Code focuses *)
+module DebugStackItem = struct
+  include Interface.Make ()
+
+  include [%js:
+    val session: t -> Vscode.DebugSession.t [@@js.get]
+    val threadId: t -> int [@@js.get]
+  ]
+end
+
 module Debug = struct
   module OnDidTerminateDebugSession = Vscode.Event.Make (Vscode.DebugSession)
   module OnDidStartDebugSession = Vscode.Event.Make (Vscode.DebugSession)
+  module OnDidChangeActiveDebugSession = Vscode.Event.Make (Vscode.DebugSession)
+  module OnDidChangeActiveStackItem = Vscode.Event.Make (Js.Any)
 
   include [%js:
     val startDebugging:
@@ -99,6 +111,15 @@ module Debug = struct
 
     val onDidStartDebugSession: OnDidStartDebugSession.t
     [@@js.global "__SUPERBOL__.vscode.debug.onDidStartDebugSession"]
+
+    val onDidChangeActiveDebugSession: OnDidChangeActiveDebugSession.t
+    [@@js.global "__SUPERBOL__.vscode.debug.onDidChangeActiveDebugSession"]
+
+    val activeStackItem: unit -> DebugStackItem.t or_undefined
+    [@@js.get "__SUPERBOL__.vscode.debug.activeStackItem"]
+
+    val onDidChangeActiveStackItem: OnDidChangeActiveStackItem.t
+    [@@js.global "__SUPERBOL__.vscode.debug.onDidChangeActiveStackItem"]
   ]
 end
 
@@ -156,6 +177,23 @@ module Tasks = struct
 
     val taskExecutions: unit -> TaskExecution.t list
     [@@js.get "__SUPERBOL__.vscode.tasks.taskExecutions"]
+  ]
+end
+
+module FileSystemWatcher = struct
+  module OnDidCreate = Vscode.Event.Make (Vscode.Uri)
+
+  include [%js:
+    val onDidCreate: Vscode.FileSystemWatcher.t -> OnDidCreate.t [@@js.get]
+  ]
+end
+
+module Languages = struct
+  module OnDidChangeDiagnostics = Vscode.Event.Make (Js.Any)
+
+  include [%js:
+    val onDidChangeDiagnostics: OnDidChangeDiagnostics.t
+    [@@js.global "__SUPERBOL__.vscode.languages.onDidChangeDiagnostics"]
   ]
 end
 

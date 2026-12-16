@@ -109,7 +109,7 @@ let suite = { suite = "Session lifecycle"; tests = [
 
     expected "runtime errors are reported" rterr (fun ctx ->
         let* () = launch ctx "rterr.cbl" in
-        let* _ = next_event ~deadline:(Node.Date.now () +. event_timeout_ms) in
+        let* _ = next_event ~timeout:event_timeout_ms in
         let all = program_output () ^ console_output () in
         diagnose "[output and console: %S]" all;
         check (contains ~sub:"ITEM" all) "no mention of ITEM in the output or debug console");
@@ -117,13 +117,14 @@ let suite = { suite = "Session lifecycle"; tests = [
     probe "program output is shown as soon as it is printed" hello (fun ctx ->
         let* _ = start ctx "hello.cbl" ~bps:[bp "hello.cbl" 5] in
         (* Give the output some time to reach the debug console. *)
-        let* () = Promise.map Result.ok (sleep 500) in
-        check (contains ~sub:"Hello from COBOL" (program_output ()))
-          "program output when stopped on line 5: %S" (program_output ()));
+        let* printed = Promise.map Result.ok (wait_for_output ~timeout:500 "Hello from COBOL") in
+        check printed "program output when stopped on line 5: %S" (program_output ()));
 
     probe "pausing a running program stops it at a COBOL statement" loop (fun ctx ->
         let* () = launch ctx "loop.cbl" in
-        let* () = Promise.map Result.ok (sleep 1000) in
+        (* The program enters its loop once it has printed this *)
+        let* looping = Promise.map Result.ok (wait_for_output ~timeout:event_timeout_ms "looping") in
+        let* () = check looping "the program did not start" in
         let* s = pause () in
         check (file_of s = Some "loop.cbl" && List.mem (line_of s) [8; 9; 10])
           "paused at %s:%d" (Option.value (file_of s) ~default:"?") (line_of s));

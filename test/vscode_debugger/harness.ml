@@ -20,7 +20,7 @@ open Debug_protocol
 
 let debug_type = "superbol-gdb"
 let extension_id = "OCamlPro.SuperBOL"
-let event_timeout_ms = 10_000.
+let event_timeout_ms = 10_000
 
 let log fmt = Printf.ksprintf Node.Console.log fmt
 
@@ -205,12 +205,53 @@ type event =
   | Stopped of stop
   | Terminated
 
-let events : event Queue.t = Queue.create ()
-let wake_up : (unit -> unit) option ref = ref None
+(** Something that VS Code reports, which [wait_for] can wait for *)
+type signal = {
+  (* Resolved at the next [emit_signal] *)
+  mutable next : unit Promise.t;
+  mutable resolve : unit -> unit;
+}
 
-let push e =
-  Queue.push e events;
-  Option.iter (fun f -> f ()) !wake_up
+let new_signal () =
+  let s = { next = Promise.return (); resolve = ignore } in
+  s.next <- Promise.make (fun ~resolve ~reject:_ -> s.resolve <- resolve);
+  s
+
+let emit_signal s =
+  let resolve = s.resolve in
+  s.next <- Promise.make (fun ~resolve ~reject:_ -> s.resolve <- resolve);
+  resolve ()
+
+(** Emitted whenever the adapter sends a message *)
+let adapter_messages = new_signal ()
+
+(** Emitted whenever a debug session starts, terminates, or becomes the
+    active one *)
+let sessions_changes = new_signal ()
+
+(** Emitted whenever VS Code focuses another thread or stack frame *)
+let stack_changes = new_signal ()
+
+(** [wait_for ~timeout ~recheck_on cond] resolves to [true] once [cond ()]
+    holds, checking it again whenever one of the signals [recheck_on] is
+    emitted, or to [false] after [timeout] milliseconds. *)
+let wait_for ~timeout ~recheck_on cond : bool Promise.t =
+  let timed_out = ref false in
+  let timer =
+    Promise.map (fun () -> timed_out := true) (sleep timeout)
+  in
+  let rec check () =
+    if cond () then Promise.return true
+    else if !timed_out then Promise.return false
+    else
+      Promise.bind check
+        (Promise.race_list (timer :: List.map (fun s -> s.next) recheck_on))
+  in
+  check ()
+
+let events : event Queue.t = Queue.create ()
+
+let push e = Queue.push e events
 
 (** What the program printed on its standard output, and what the debug
     console showed otherwise. *)
@@ -218,6 +259,13 @@ let stdout_buf = Buffer.create 256
 let console_buf = Buffer.create 256
 let program_output () = Buffer.contents stdout_buf
 let console_output () = Buffer.contents console_buf
+
+(** [wait_for_output ~timeout sub] resolves to [true] once the program has
+    printed [sub] on its standard output, or to [false] after [timeout]
+    milliseconds. *)
+let wait_for_output ~timeout sub : bool Promise.t =
+  wait_for ~timeout ~recheck_on:[ adapter_messages ] (fun () ->
+      contains ~sub (program_output ()))
 
 (* A stop is only recorded once VS Code has fetched the corresponding stack
    trace, as debug commands act on the thread VS Code focuses at that
@@ -250,7 +298,7 @@ let decode (type t) (module M : JSONABLE with type t = t) json : t =
 
 let on_adapter_message message =
   let json = json_of_js (Vscode.DebugProtocolMessage.t_to_js message) in
-  match (decode (module Protocol_message) json).type_ with
+  begin match (decode (module Protocol_message) json).type_ with
   | Event ->
       let event = decode (module Event) json in
       (match event.event with
@@ -284,6 +332,8 @@ let on_adapter_message message =
            push (Stopped { event; frames = body.stack_frames })
        | _ -> ())
   | Request | Custom _ -> ()
+  end;
+  emit_signal adapter_messages
 
 (* Debug sessions started since the last [stop_debugging], latest first. *)
 let started_sessions : Vscode.DebugSession.t list ref = ref []
@@ -304,26 +354,23 @@ let record_sessions () =
            being the active one: ignore sessions of previous tests. *)
         if List.exists (fun s -> Vscode.DebugSession.id s = id) !started_sessions then
           push Terminated
-      end);
+      end;
+      emit_signal sessions_changes);
   ignore @@ Debug.onDidStartDebugSession () ~listener:(fun session ->
       if Vscode.DebugSession.type_ session = debug_type then begin
         started_sessions := session :: !started_sessions;
         live_sessions := Vscode.DebugSession.id session :: !live_sessions
-      end)
+      end;
+      emit_signal sessions_changes);
+  ignore (Debug.onDidChangeActiveDebugSession () ~listener:(fun _ -> emit_signal sessions_changes));
+  ignore (Debug.onDidChangeActiveStackItem () ~listener:(fun _ -> emit_signal stack_changes))
 
-let rec next_event ~deadline : event res =
-  match Queue.take_opt events with
-  | Some e -> ok e
-  | None ->
-      let remaining = deadline -. Node.Date.now () in
-      if remaining <= 0. then error "timed out waiting for the debug session"
-      else
-        Promise.bind (fun () -> next_event ~deadline) @@
-        Promise.make (fun ~resolve ~reject:_ ->
-            let timer =
-              Node.setTimeout (fun () -> wake_up := None; resolve ())
-                (int_of_float remaining) in
-            wake_up := Some (fun () -> wake_up := None; Node.clearTimeout timer; resolve ()))
+let next_event ~timeout : event res =
+  Promise.map (fun arrived ->
+      if arrived then Ok (Queue.take events)
+      else Error "timed out waiting for the debug session")
+    (wait_for ~timeout ~recheck_on:[ adapter_messages; sessions_changes ] (fun () ->
+         not (Queue.is_empty events)))
 
 let describe = function
   | Terminated -> "the program terminated"
@@ -335,17 +382,28 @@ let describe = function
 (** Waits for the next stop. *)
 let next_stop ?(timeout = event_timeout_ms) () : stop res =
   let open Promise.Result.Syntax in
-  let* e = next_event ~deadline:(Node.Date.now () +. timeout) in
+  let* e = next_event ~timeout in
   match e with
   | Terminated -> error "the program terminated instead of stopping"
   | Stopped stop ->
-      (* Let VS Code focus the stopped thread before any further command. *)
-      Promise.map (fun () -> Ok stop) (sleep 100)
+      (* Debug commands act on the thread that VS Code focuses *)
+      let focused () =
+        match Debug.activeStackItem (), Debug.activeDebugSession () with
+        | Some item, Some session ->
+            Vscode.DebugSession.id (DebugStackItem.session item)
+            = Vscode.DebugSession.id session
+            && DebugStackItem.threadId item = thread_of stop
+        | _ -> false
+      in
+      Promise.map (fun focused ->
+          if focused then Ok stop
+          else Error "VS Code does not show frame information for the stopped thread")
+        (wait_for ~timeout:1000 ~recheck_on:[ stack_changes ] focused)
 
 (** Waits for the end of the session. *)
 let terminated ?(timeout = event_timeout_ms) () : unit res =
   let open Promise.Result.Syntax in
-  let* e = next_event ~deadline:(Node.Date.now () +. timeout) in
+  let* e = next_event ~timeout in
   match e with
   | Terminated -> ok ()
   | Stopped _ as e -> error "expected the program to terminate, but %s" (describe e)
@@ -378,35 +436,36 @@ let remove_all_breakpoints () = Debug.removeBreakpoints (Debug.breakpoints ())
 (** Waits until the adapter has answered at least one breakpoint update sent
     after [before] updates, and VS Code has not sent any other update for a
     while (it may send several for a single change). *)
-let rec breakpoints_updated ~before ~deadline : unit res =
-  if Node.Date.now () > deadline then error "breakpoints were not updated"
-  else if !breakpoint_updates <= before then
-    Promise.bind (fun () -> breakpoints_updated ~before ~deadline) (sleep 50)
+let rec breakpoints_updated ~before ~timeout : unit res =
+  let open Promise.Syntax in
+  let* answered =
+    wait_for ~timeout ~recheck_on:[ adapter_messages ] (fun () ->
+        !breakpoint_updates > before)
+  in
+  if not answered then error "breakpoints were not updated"
   else
     let seen = !breakpoint_updates in
-    Promise.bind (fun () ->
-        if !breakpoint_updates = seen then ok ()
-        else breakpoints_updated ~before:seen ~deadline) (sleep 300)
+    let* more =
+      wait_for ~timeout:300 ~recheck_on:[ adapter_messages ] (fun () ->
+          !breakpoint_updates > seen)
+    in
+    if more then breakpoints_updated ~before:seen ~timeout else ok ()
 
 (** Changes breakpoints during a session, and waits until the adapter has
     taken the change into account. *)
 let update_breakpoints f : unit res =
   let before = !breakpoint_updates in
   f ();
-  breakpoints_updated ~before ~deadline:(Node.Date.now () +. 3000.)
+  breakpoints_updated ~before ~timeout:3000
 
 (** Waits until the adapter rejects a [command] request, and returns the
     error it reported, if any. *)
 let failed_request ?(timeout = event_timeout_ms) command : Message.t option res =
-  let deadline = Node.Date.now () +. timeout in
-  let rec wait () =
-    match List.assoc_opt command !failed_requests with
-    | Some error -> ok error
-    | None when Node.Date.now () > deadline ->
-        error "the %s request did not fail" command
-    | None -> Promise.bind wait (sleep 50)
-  in
-  wait ()
+  Promise.map (fun failed ->
+      if failed then Ok (List.assoc command !failed_requests)
+      else Error (Printf.sprintf "the %s request did not fail" command))
+    (wait_for ~timeout ~recheck_on:[ adapter_messages ] (fun () ->
+         List.mem_assoc command !failed_requests))
 
 (** Starts debugging the program built from [target] (a source file in
     [ctx]), with the given breakpoints. Paths are absolute, as the session
@@ -470,18 +529,17 @@ let to_end name =
 (** Waits for the sessions to end after [stop_debugging] or termination:
     VS Code may deactivate a session before reporting its termination, so
     wait for both. *)
-let rec session_gone ~deadline =
-  match Debug.activeDebugSession (), !live_sessions with
-  | None, [] -> Promise.return ()
-  | _ when Node.Date.now () > deadline -> Promise.return ()
-  | _ -> Promise.bind (fun () -> session_gone ~deadline) (sleep 100)
+let session_gone ~timeout =
+  Promise.map ignore
+    (wait_for ~timeout ~recheck_on:[ sessions_changes ] (fun () ->
+         Debug.activeDebugSession () = None && !live_sessions = []))
 
 let stop_debugging () =
   let open Promise.Syntax in
   let* () = match Debug.activeDebugSession () with
     | None -> Promise.return ()
     | Some _ -> Promise.map ignore (Promise.Result.from_catch (Debug.stopDebugging ())) in
-  let* () = session_gone ~deadline:(Node.Date.now () +. 5000.) in
+  let* () = session_gone ~timeout:5000 in
   remove_all_breakpoints ();
   Queue.clear events;
   pending_stop := None;

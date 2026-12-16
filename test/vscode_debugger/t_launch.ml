@@ -134,8 +134,12 @@ let suite = { suite = "Debug configurations"; tests = [
           debug_start ();
           let* r = task_after ~before:0 "the build" in
           let* () = check_failed r in
-          let* () = Promise.map (fun () -> Ok ()) (sleep 2_000) in
-          check (!started_sessions = []) "a debug session started");
+          let* started =
+            Promise.map Result.ok
+              (wait_for ~timeout:500 ~recheck_on:[ sessions_changes ] (fun () ->
+                   !started_sessions <> []))
+          in
+          check (not started) "a debug session started");
 
     expected_with "F5 debugs a program whose PROGRAM-ID differs from the file name"
       (in_project [ "main-prog.cbl", marker_program ~id:"MAINPROG" () ]) (fun ctx ->
@@ -217,7 +221,7 @@ let suite = { suite = "Debug configurations"; tests = [
           let* () = open_file ctx "hello.cbl" in
           let* () = f5_end () in
           (* The session has ended: the file is there, or will never be. *)
-          check_marker ctx ~marker:"run/hello.out" ~timeout:3_000.);
+          check_marker ctx ~marker:"run/hello.out" ~timeout:3_000);
 
     expected_with "Ctrl+F5 with a launch configuration runs the program"
       (in_project hello ~launch:(launch_json [ snippet ])) (fun ctx ->
