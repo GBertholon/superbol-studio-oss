@@ -169,6 +169,8 @@ module Launch_command = struct
       terminal : Terminal_option.t; [@default No_terminal]
 
       verbose : bool; [@default false]
+      display_variable_attributes : bool;
+        [@key "displayVariableAttributes"] [@default false]
       gdb_path : string; [@key "gdbPath"] [@default "gdb"]
 
       (* If useCobcrun is absent, guess its value:
@@ -199,6 +201,8 @@ module Attach_command = struct
       gdb_server_address : string option; [@key "gdbServerAddress"] [@default None]
 
       verbose : bool; [@default false]
+      display_variable_attributes : bool;
+        [@key "displayVariableAttributes"] [@default false]
       gdb_path : string; [@key "gdbPath"] [@default "gdb"]
 
       source_dirs : string list; [@key "sourceDirs"] [@default []]

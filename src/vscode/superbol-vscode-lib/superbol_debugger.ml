@@ -54,6 +54,7 @@ module GdbDebugConfiguration = struct
     val cwd : t -> string or_undefined [@@js.get]
     val env : t -> string Interop.Dict.t [@@js.get]
     val verbose : t -> bool or_undefined [@@js.get]
+    val displayVariableAttributes : t -> bool or_undefined [@@js.get]
     val terminal : t -> Ojs.t or_undefined [@@js.get]
     val gdbPath : t -> string or_undefined [@@js.get]
     val useCobcrun : t -> bool or_undefined [@@js.get]
@@ -73,6 +74,7 @@ module GdbDebugConfiguration = struct
     val set_cwd : t -> string or_undefined -> unit [@@js.set]
     val set_env : t -> string Interop.Dict.t -> unit [@@js.set]
     val set_verbose : t -> bool or_undefined -> unit [@@js.set]
+    val set_displayVariableAttributes : t -> bool or_undefined -> unit [@@js.set]
     val set_terminal : t -> Ojs.t or_undefined -> unit [@@js.set]
     val set_gdbPath : t -> string or_undefined -> unit [@@js.set]
     val set_useCobcrun : t -> bool or_undefined -> unit [@@js.set]
@@ -205,6 +207,9 @@ module GdbConfigurationProvider = struct
           if gdbPath config = None then
             set_gdbPath config
               (Some (Superbol_config.string "debugger.gdbPath"));
+          if displayVariableAttributes config = None then
+            set_displayVariableAttributes config
+              (Some (Superbol_config.bool "debugger.displayVariableAttributes"));
           if request config = Some "attach" then
             Promise.return (Some config)
           else begin

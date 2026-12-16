@@ -111,6 +111,7 @@ let program_to_run (args : Launch_command.Arguments.t) =
 
 let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
   session.verbose <- args.verbose;
+  session.display_variable_attributes <- args.display_variable_attributes;
   Log.debug session (fun k ->
       k "Launch arguments: %a" Launch_command.Arguments.pp args);
   session.no_debug <- args.no_debug;
@@ -142,6 +143,7 @@ let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
 
 let handle_attach (session : Session.t) (args : Attach_command.Arguments.t) =
   session.verbose <- args.verbose;
+  session.display_variable_attributes <- args.display_variable_attributes;
   Log.debug session (fun k ->
       k "Attach arguments: %a" Attach_command.Arguments.pp args);
   (* GDB finds the executable from the process *)
@@ -314,7 +316,7 @@ let lookup_variable session ref_ =
 let make_var_ref session (dv : Debugger_variable.t) cat =
   (* NOTE: for locals, dv.c_name is b_n,
      for globals it is '/path/to/prog.c.h'::b_n *)
-  if session.Session.show_details || not (StringMap.is_empty dv.children) then
+  if session.Session.display_variable_attributes || not (StringMap.is_empty dv.children) then
     Handles.set session.variable_handles (String dv.c_name, cat)
   else 0
 
@@ -325,14 +327,14 @@ let make_var (dv : Debugger_variable.t) value var_ref =
 let to_debug_protocol_variable session (dv : Debugger_variable.t) cat =
   let reference = make_var_ref session dv cat in
   let value =
-    if session.show_details then dv.value ^ " " ^ dv.displayable_type
+    if session.display_variable_attributes then dv.value ^ " " ^ dv.displayable_type
     else dv.value
   in
   make_var dv value reference
 
 let to_debug_protocol_variable_with_details session (dv : Debugger_variable.t) =
   let vars =
-    if session.Session.show_details then
+    if session.Session.display_variable_attributes then
       List.fold_left
         (fun vars (detail : Variable_detail.t) ->
            let v =
@@ -391,7 +393,7 @@ let child_variable_request (session : Session.t) var_name cat =
     | None -> Lwt.return []
     | Some dv ->
         let variables =
-          if session.show_details then
+          if session.display_variable_attributes then
             to_debug_protocol_variable_with_details session dv
           else []
         in
@@ -400,7 +402,7 @@ let child_variable_request (session : Session.t) var_name cat =
           |> Lwt_seq.map_s (fun (_n, (child : Debugger_variable.t)) ->
               let reference = make_var_ref session child cat in
               let%lwt value =
-                if session.show_details then Lwt.return child.displayable_type
+                if session.display_variable_attributes then Lwt.return child.displayable_type
                 else
                   match%lwt eval_func child.c_name with
                   | None -> Lwt.return "?"
@@ -505,7 +507,7 @@ let handle_configuration_done (session : Session.t)
 
 let handle_set_variable (session : Session.t)
     (args : Set_variable_command.Arguments.t) =
-  if session.show_details && args.name <> "value" then
+  if session.display_variable_attributes && args.name <> "value" then
     raise_error ~kind:Variable_not_settable "%s cannot be changed" args.name
   else
     let%lwt invalidated_areas =
@@ -513,18 +515,18 @@ let handle_set_variable (session : Session.t)
           match lookup_variable session args.variables_reference with
           | Int _, Local ->
               (* top / raw storage *)
-              (* NOTE: only happens when session.show_details is false *)
+              (* NOTE: only happens when session.display_variable_attributes is false *)
               (* name is COBOL name *)
               Cobol_debugger.Variables.set_local_cobol ctx args.name args.value
-          | String c_name, Local when session.show_details (* sub / field *) ->
+          | String c_name, Local when session.display_variable_attributes (* sub / field *) ->
               Cobol_debugger.Variables.set_local_c ctx c_name args.value
           | String _c_name, Local
-            (* not session.show_details *)
+            (* not session.display_variable_attributes *)
             (* sub / field *) ->
               (* name is COBOL name, c_name is short C name (b_n) *)
               Cobol_debugger.Variables.set_local_cobol ctx args.name args.value
           | Int scope_id, Global -> (
-              (* NOTE: only happens when session.show_details is false *)
+              (* NOTE: only happens when session.display_variable_attributes is false *)
               (* top / raw storage *)
               match IntMap.find scope_id session.global_variables with
               | exception Not_found ->
@@ -541,7 +543,7 @@ let handle_set_variable (session : Session.t)
                          (ie '/path/to/prog.c.h'::b_n) *)
                       Cobol_debugger.Variables.set_global_c ctx dv.c_name args.value)
             )
-          | String c_name, Global when session.show_details ->
+          | String c_name, Global when session.display_variable_attributes ->
               (* sub / field *)
               (* name is "value", c_name is full C name
                  (ie '/path/to/prog.c.h'::b_n / f_n) *)
@@ -549,7 +551,7 @@ let handle_set_variable (session : Session.t)
           | String c_name, Global -> (
               (* name is COBOL name, c_name is full C name
                  (ie '/path/to/prog.c.h'::b_n) *)
-              (* not session.show_details *)
+              (* not session.display_variable_attributes *)
               (* sub / field *)
               match
                 Cobol_debugger.Variables.lookup_global_cobol_with_c_name ctx args.name c_name
