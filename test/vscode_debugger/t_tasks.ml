@@ -103,7 +103,8 @@ let suite = { suite = "Build tasks"; tests = [
       (in_project [ "broken.cbl", broken_program ]) (fun ctx ->
           let* r = build ctx module_debug ~file:"broken.cbl" in
           let* () = check_failed r in
-          let* () = wait_until ~deadline:(within 5_000.) ~what:"problems on broken.cbl"
+          let* () = wait_until ~timeout:5_000 ~recheck_on:[ diagnostics_changes ]
+              ~what:"problems on broken.cbl"
               (fun () -> cobc_problems ctx "broken.cbl" <> []) in
           let problems = cobc_problems ctx "broken.cbl" in
           check (List.exists (fun (line, _) -> line = 5) problems) "problems: %s"
@@ -112,10 +113,13 @@ let suite = { suite = "Build tasks"; tests = [
     expected_with "a build task without an active editor does not build anything"
       (in_project hello) (fun ctx ->
           fire "workbench.action.tasks.runTask" ~args:[ [%js.of: string] module_debug ];
-          let* () = Promise.map (fun () -> Ok ()) (sleep 3_000) in
-          check (not (exists ctx (module_file "hello"))
-                 && List.for_all (fun r -> r.exit_code <> Some 0) !task_runs)
-            "something was built: %s" (describe_runs ()));
+          let* built =
+            Promise.map Result.ok
+              (wait_for ~timeout:1_000 ~recheck_on:[ tasks_changes; files_changes ] (fun () ->
+                   exists ctx (module_file "hello")
+                   || List.exists (fun r -> r.exit_code = Some 0) !task_runs))
+          in
+          check (not built) "something was built: %s" (describe_runs ()));
 
     expected_with "copybook directories from superbol.toml are passed to cobc"
       (in_project (("superbol.toml", "[cobol]\ncopybooks = [ { dir = \"copy\" } ]\n")

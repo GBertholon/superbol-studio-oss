@@ -26,12 +26,12 @@ open Vscode_debug
 let within ms = Node.Date.now () +. ms
 
 (** Default delay for builds, and debug sessions that start with a build. *)
-let build_timeout = 60_000.
+let build_timeout = 60_000
 
-let rec wait_until ?(interval = 100) ~deadline ~what cond : unit res =
-  if cond () then ok ()
-  else if Node.Date.now () > deadline then error "timed out waiting for %s" what
-  else Promise.bind (fun () -> wait_until ~interval ~deadline ~what cond) (sleep interval)
+let wait_until ~timeout ~recheck_on ~what cond : unit res =
+  Promise.map (fun holds ->
+      if holds then Ok () else Error ("timed out waiting for " ^ what))
+    (wait_for ~timeout ~recheck_on cond)
 
 (** Fires a VS Code command without waiting for it to complete: some commands
     only complete once the user has answered a prompt. *)
@@ -78,13 +78,64 @@ let task_ended e =
   | Some r -> r.exit_code <- TaskProcessEndEvent.exitCode e; r.ended <- true
   | None -> ()
 
+(** Emitted whenever a task starts or ends *)
+let tasks_changes = new_signal ()
+
 let record_tasks =
   let recording = ref false in
   fun () ->
     if not !recording then begin
       recording := true;
-      ignore @@ Tasks.onDidStartTask () ~listener:task_started;
-      ignore @@ Tasks.onDidEndTaskProcess () ~listener:task_ended
+      ignore @@ Tasks.onDidStartTask () ~listener:(fun e ->
+          task_started e;
+          emit_signal tasks_changes);
+      ignore @@ Tasks.onDidEndTaskProcess () ~listener:(fun e ->
+          task_ended e;
+          emit_signal tasks_changes)
+    end
+
+(** Emitted whenever a file of the workspace folder is created or changes *)
+let files_changes = new_signal ()
+
+(* Number of files created or changed in the workspace folder *)
+let files_changed = ref 0
+
+let record_files =
+  let recording = ref false in
+  fun () ->
+    if not !recording then begin
+      recording := true;
+      let watcher = Vscode.Workspace.createFileSystemWatcher (`String "**/*") () in
+      let emit _ =
+        incr files_changed;
+        emit_signal files_changes
+      in
+      ignore (FileSystemWatcher.onDidCreate watcher () ~listener:emit);
+      ignore (Vscode.FileSystemWatcher.onDidChange watcher () ~listener:emit)
+    end
+
+(** Emitted whenever the problems reported on files change *)
+let diagnostics_changes = new_signal ()
+
+let record_diagnostics =
+  let recording = ref false in
+  fun () ->
+    if not !recording then begin
+      recording := true;
+      ignore (Languages.onDidChangeDiagnostics () ~listener:(fun _ ->
+          emit_signal diagnostics_changes))
+    end
+
+(** Emitted whenever the settings, tasks or launch configurations change *)
+let configuration_changes = new_signal ()
+
+let record_configuration =
+  let recording = ref false in
+  fun () ->
+    if not !recording then begin
+      recording := true;
+      ignore (Vscode.Workspace.onDidChangeConfiguration () ~listener:(fun _ ->
+          emit_signal configuration_changes))
     end
 
 let task_label r = if r.source = "Workspace" then r.task_name else r.source ^ ": " ^ r.task_name
@@ -104,10 +155,10 @@ let describe_runs () =
 (** Waits for the end of the latest task run that started after [before]
     runs. *)
 let task_after ?(timeout = build_timeout) ~before what : task_run res =
-  let* () = wait_until ~deadline:(within 10_000.) ~what:(what ^ " to start")
+  let* () = wait_until ~timeout:10_000 ~recheck_on:[ tasks_changes ] ~what:(what ^ " to start")
       (fun () -> List.length !task_runs > before) in
   let run = List.hd !task_runs in
-  let+ () = wait_until ~deadline:(within timeout) ~what:(what ^ " to end")
+  let+ () = wait_until ~timeout ~recheck_on:[ tasks_changes ] ~what:(what ^ " to end")
       (fun () -> run.ended) in
   run
 
@@ -120,7 +171,7 @@ let run_task label : task_run res =
   let rec attempt n =
     fire "workbench.action.tasks.runTask" ~args:[ [%js.of: string] label ];
     let open Promise.Syntax in
-    let* started = wait_until ~deadline:(within 5_000.) ~what:("task " ^ label ^ " to start")
+    let* started = wait_until ~timeout:5_000 ~recheck_on:[ tasks_changes ] ~what:("task " ^ label ^ " to start")
         (fun () -> List.length !task_runs > before) in
     match started with
     | Error _ when n > 1 ->
@@ -221,23 +272,22 @@ let configuration_applied ~previous_settings ~rewrite fixture =
         if List.mem_assoc k settings || setting k <> v then None
         else Some (Printf.sprintf "%s: still %s, from the previous test" k v))
       previous_settings in
-  let deadline = within 10_000. and rewrite_period = 3_000. in
-  let rec wait ~rewrite_at =
-    match mismatches () with
-    | [] -> ok ()
-    | m when Node.Date.now () > deadline ->
-        error "timed out waiting for VS Code to load the configuration files (%s)"
-          (String.concat "; " m)
-    | m ->
-        let rewrite_at =
-          if Node.Date.now () < rewrite_at then rewrite_at
-          else begin
+  let deadline = within 10_000. and rewrite_period = 3_000 in
+  let rec wait () =
+    Promise.bind (fun _ ->
+        match mismatches () with
+        | [] -> ok ()
+        | m when Node.Date.now () > deadline ->
+            error "timed out waiting for VS Code to load the configuration files (%s)"
+              (String.concat "; " m)
+        | m ->
             log "  (rewriting the configuration files: %s)" (String.concat "; " m);
             rewrite ();
-            within rewrite_period
-          end in
-        Promise.bind (fun () -> wait ~rewrite_at) (sleep 100) in
-  wait ~rewrite_at:(within rewrite_period)
+            wait ())
+      (wait_for ~timeout:rewrite_period ~recheck_on:[ configuration_changes ] (fun () ->
+           mismatches () = []))
+  in
+  wait ()
 
 let previous_settings = ref []
 
@@ -274,6 +324,9 @@ let in_project ?tasks ?launch ?settings files ~workdir:_ : ctx res =
   | None -> error "SUPERBOL_TEST_PROJECT is not set"
   | Some dir ->
       record_tasks ();
+      record_files ();
+      record_diagnostics ();
+      record_configuration ();
       let fixture = { files; tasks; launch; settings } in
       let* () = reset dir in
       List.iter (write_file dir) files;
@@ -304,13 +357,22 @@ let check_exists ctx file =
 
 let read_file ctx file = Promise.map (fun s -> Ok s) (Node.Fs.readFile (path ctx file))
 
-(** Waits for [file] to exist, and returns its contents. *)
+(** Waits for [file] to be written completely (to end with a newline), and
+    returns its contents. *)
 let file_contents ?(timeout = build_timeout) ctx file : string res =
-  let* () = wait_until ~deadline:(within timeout) ~what:(file ^ " to be created")
-      (fun () -> exists ctx file) in
-  (* Let the program finish writing. *)
-  let* () = Promise.map (fun () -> Ok ()) (sleep 300) in
-  read_file ctx file
+  let rec read () =
+    (* Taken before reading, so that a change during the read is not missed *)
+    let seen = !files_changed in
+    let* contents = if exists ctx file then read_file ctx file else ok "" in
+    if String.ends_with ~suffix:"\n" contents then ok contents
+    else
+      let* () =
+        wait_until ~timeout ~recheck_on:[ files_changes ] ~what:(file ^ " to be written")
+          (fun () -> !files_changed > seen)
+      in
+      read ()
+  in
+  read ()
 
 (** Opens [file] in an editor, which becomes the active one. *)
 let open_file ctx file : unit res =
