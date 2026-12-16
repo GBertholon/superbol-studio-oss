@@ -17,6 +17,8 @@ open Types
 
 exception Exited of Unix.process_status
 
+exception Cygwin_gdb
+
 type t = {
   process : Lwt_process.process_full;
   mutable tok : int;
@@ -78,6 +80,22 @@ let stop_reason logger async_record =
         | Some code -> Exited code
         | None ->
             Log.warn logger (fun k -> k "invalid exit code: %S" exit_code);
+            Exited (-1)
+      end
+  | "exited-signalled" ->
+      (* The program was killed by a signal: the session ends as well *)
+      let signal = string "signal-name" in
+      let number =
+        List.assoc_opt signal
+          [ "SIGHUP", 1; "SIGINT", 2; "SIGQUIT", 3; "SIGILL", 4; "SIGTRAP", 5;
+            "SIGABRT", 6; "SIGEMT", 7; "SIGFPE", 8; "SIGKILL", 9; "SIGBUS", 10;
+            "SIGSEGV", 11; "SIGSYS", 12; "SIGPIPE", 13; "SIGALRM", 14;
+            "SIGTERM", 15 ]
+      in
+      begin match number with
+        | Some n -> Exited (128 + n) (* as shells report it *)
+        | None ->
+            Log.warn logger (fun k -> k "program killed by %s" signal);
             Exited (-1)
       end
   | "solib-event" ->
@@ -161,6 +179,27 @@ let settings =
     "charset UTF-8";
   ]
 
+let exit gdb =
+  (* GDB process may die before its reply [^exit] is read *)
+  match%lwt send_command gdb "gdb-exit" with
+  | _ -> gdb.process#status
+  | exception (Exited exit_status) -> Lwt.return exit_status
+
+(* [is_cygwin gdb] tells if [gdb] is a Cygwin program run by a native Windows
+   server, which is not supported: such a GDB only understands POSIX paths,
+   does not apply the redirections of the program arguments, and reports exit
+   codes below 128 as signals. It reports its working directory as a POSIX
+   path. *)
+let is_cygwin gdb =
+  if not Sys.win32 then Lwt.return false
+  else
+    let%lwt (reply : Mi_record.result) = send_command gdb "environment-pwd" in
+    match reply.class_ with
+    | Mi_record.Done ->
+        let cwd = Mi_record.(rfield reply "cwd" |> Value.string) in
+        Lwt.return (String.length cwd > 0 && cwd.[0] = '/')
+    | _ -> Lwt.return false
+
 let spawn ~logger ~gdb_path =
   let args =
     Array.of_list
@@ -195,14 +234,11 @@ let spawn ~logger ~gdb_path =
       gdb.pending <- IntMap.empty;
       Lwt.return_unit);
   let%lwt () = ready in
-  Lwt.return gdb
+  if%lwt is_cygwin gdb then
+    let%lwt _status = exit gdb in
+    Lwt.fail Cygwin_gdb
+  else Lwt.return gdb
 
 let events gdb = gdb.events
 
 let wait gdb = gdb.process#status
-
-let exit gdb =
-  (* GDB process may die before its reply [^exit] is read *)
-  match%lwt send_command gdb "gdb-exit" with
-  | _ -> gdb.process#status
-  | exception (Exited exit_status) -> Lwt.return exit_status

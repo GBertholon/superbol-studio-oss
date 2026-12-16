@@ -21,6 +21,10 @@ type t
     replying, with the exit status of GDB. *)
 exception Exited of Unix.process_status
 
+(** Raised by [spawn] on Windows when GDB is a Cygwin program, which is currently
+    not supported. *)
+exception Cygwin_gdb
+
 (** [spawn ~gdb_path] starts a GDB process and setups it for use with this
     library. The promise resolves once GDB is ready (on its first prompt), or
     fails with [Exited] if GDB exits before (for instance with status 127 when
