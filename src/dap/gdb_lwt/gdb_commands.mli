@@ -24,9 +24,10 @@ open Types
 (** Error reply of GDB to a command, or reply of an unexpected class. *)
 exception Error of string
 
-(** [interpreter_exec_console gdb command] runs a command of the CLI of GDB;
-    its output comes as console stream records. *)
-val interpreter_exec_console : Gdb_process.t -> string -> unit Lwt.t
+(** [interpreter_exec_console gdb command] runs a command of the CLI of GDB,
+    and returns its output, errors and warnings included. It never rejects
+    with {!Error}. *)
+val interpreter_exec_console : Gdb_process.t -> string -> string Lwt.t
 
 (** [set_source_directories gdb dirs] makes GDB look for source files in
     [dirs] (only). *)

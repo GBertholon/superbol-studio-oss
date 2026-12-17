@@ -26,6 +26,11 @@ type t = {
   mutable pending : Mi_record.result Lwt.u IntMap.t;
   events : event Lwt_stream.t;
   logger : Log.t;
+  (* Text of the console and log stream records, captured instead of being
+     pushed as events while [capture_lock] is held by
+     [send_command_capturing_output] *)
+  captured_output : Buffer.t;
+  capture_lock : Lwt_mutex.t;
 }
 
 let write_line gdb fmt =
@@ -55,6 +60,13 @@ let send_command gdb command =
   gdb.pending <- IntMap.add gdb.tok resolver gdb.pending;
   let%lwt () = write_line gdb "%d-%s" gdb.tok command in
   reply
+
+let send_command_capturing_output gdb command =
+  Lwt_mutex.with_lock gdb.capture_lock (fun () ->
+      Buffer.clear gdb.captured_output;
+      (* GDB prints the output of the command before its reply *)
+      let%lwt reply = send_command gdb command in
+      Lwt.return (reply, Buffer.contents gdb.captured_output))
 
 (* Events *)
 
@@ -138,7 +150,7 @@ let event_of_stream ({ kind; output } : Mi_record.stream) =
     match kind with
     | Mi_record.Console -> Console
     | Mi_record.Log -> Log
-    (* TODO: GDB only reports the output of the program for remote targets *)
+    (* GDB only reports the output of the program for remote targets *)
     | Mi_record.Target -> Program_stdout
   in
   Output (kind, output)
@@ -154,6 +166,9 @@ let on_mi_record gdb ~push ~on_prompt (record : Mi_record.t) =
       Log.warn gdb.logger (fun k -> k "unexpected reply: %s" (Mi_record.to_string record))
   | Async async_record ->
       Option.iter (fun event -> push (Some event)) (event_of_async gdb.logger async_record)
+  | Stream { kind = Console | Log; output }
+    when Lwt_mutex.is_locked gdb.capture_lock ->
+      Buffer.add_string gdb.captured_output output
   | Stream stream_record ->
       push (Some (event_of_stream stream_record))
   | Prompt ->
@@ -212,7 +227,17 @@ let spawn ~logger ~gdb_path =
   in
   let process = Lwt_process.open_process_full ("", args) in
   let events, push = Lwt_stream.create () in
-  let gdb = { process; tok = 0; pending = IntMap.empty; events; logger } in
+  let gdb =
+    {
+      process;
+      tok = 0;
+      pending = IntMap.empty;
+      events;
+      logger;
+      captured_output = Buffer.create 0;
+      capture_lock = Lwt_mutex.create ();
+    }
+  in
   let ready, on_ready = Lwt.wait () in
   let on_prompt () =
     (* GDB prints a prompt once started, and then after each output *)

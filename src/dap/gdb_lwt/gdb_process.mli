@@ -49,3 +49,10 @@ val wait: t -> Unix.process_status Lwt.t
 (* [send_command gdb command] sends the GDB/MI [command],
    and returns the reply of GDB, whatever its class (including [Error]). *)
 val send_command: t -> string -> Mi_record.result Lwt.t
+
+(* [send_command_capturing_output gdb command] is like [send_command], but
+   also returns the text of the console and log stream records read until the
+   reply. These records are not pushed as events.
+   Capturing commands are executed sequentially. *)
+val send_command_capturing_output
+  : t -> string -> (Mi_record.result * string) Lwt.t
