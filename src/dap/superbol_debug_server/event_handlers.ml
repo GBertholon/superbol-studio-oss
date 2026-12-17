@@ -81,18 +81,21 @@ let on_library_unloaded_event ctx lib =
   Cobol_debugger.Breakpoints.on_libraries ctx ~added:[] ~removed:[ lib ]
 
 let on_output_event (session : Session.t) kind output =
-  let output =
-    if String.ends_with ~suffix:"\n" output then output else output ^ "\n"
-  in
-  let category =
-    match kind with
-    | Program_stdout -> Output_event.Payload.Category.Stdout
-    | Program_stderr -> Stderr
-    | Log -> Custom "GDB log"
-    | Console -> Console
-  in
-  Debug_rpc.send_event session.client (module Output_event)
-    (Output_event.Payload.make ~category:(Some category) ~output ())
+  match kind with
+  | Console when not session.verbose ->
+      Lwt.return_unit
+  | Program_stdout | Program_stderr | Log | Console ->
+      let output =
+        if String.ends_with ~suffix:"\n" output then output else output ^ "\n"
+      in
+      let category =
+        match kind with
+        | Program_stdout -> Output_event.Payload.Category.Stdout
+        | Program_stderr -> Stderr
+        | Log | Console -> Console
+      in
+      Debug_rpc.send_event session.client (module Output_event)
+        (Output_event.Payload.make ~category:(Some category) ~output ())
 
 let on_event session ctx (event : event) =
   match event with

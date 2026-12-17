@@ -14,18 +14,20 @@
 
 (* Messages of a client session, sent to that client as output events *)
 
-let send (session : Session.t) category output =
+(* [send session origin output] shows [output] in the debug console, prefixed
+   with its [prefix] *)
+let send (session : Session.t) prefix output =
   Lwt.async (fun () ->
       Debug_rpc.send_event session.client (module Debug_protocol.Output_event)
-        (Debug_protocol.Output_event.Payload.make
-           ~category:(Some category) ~output:(output ^ "\n") ()))
+        (Debug_protocol.Output_event.Payload.make ~category:(Some Console)
+           ~output:(Printf.sprintf "%s%s\n" prefix output) ()))
 
 let debug (session : Session.t) msgf =
   if session.verbose then
-    msgf (Format.kasprintf (send session (Custom "Debug server log")))
+    msgf (Format.kasprintf (send session "[DAP server] "))
 
 let warn session msgf =
-  msgf (Format.kasprintf (send session (Custom "Debug server warning")))
+  msgf (Format.kasprintf (send session "[DAP server] warning: "))
 
 (* Loggers sending warnings to the client, and the other messages only if
    the session is [verbose] *)
@@ -34,13 +36,13 @@ let gdb_logger (session : Session.t) : Gdb_lwt.Log.t =
   let log kind msgf =
     match kind with
     | Gdb_lwt.Log.Warning ->
-        msgf (Format.kasprintf (send session (Custom "GDB interface warning")))
+        msgf (Format.kasprintf (send session "[GDB interface] warning: "))
     | Debug when session.verbose ->
-        msgf (Format.kasprintf (send session (Custom "GDB interface log")))
+        msgf (Format.kasprintf (send session "[GDB interface] "))
     | Gdb_input when session.verbose ->
-        msgf (Format.kasprintf (send session (Custom "GDB input")))
+        msgf (Format.kasprintf (send session ""))
     | Gdb_output when session.verbose ->
-        msgf (Format.kasprintf (send session (Custom "GDB output")))
+        msgf (Format.kasprintf (send session ""))
     | Gdb_input | Gdb_output | Debug -> ()
   in
   { log }
@@ -49,9 +51,9 @@ let cobol_logger (session : Session.t) : Cobol_debugger.Log.t =
   let log kind msgf =
     match kind with
     | Cobol_debugger.Log.Warning ->
-        msgf (Format.kasprintf (send session (Custom "COBOL debugger warning")))
+        msgf (Format.kasprintf (send session "[COBOL debug] warning: "))
     | Debug when session.verbose ->
-        msgf (Format.kasprintf (send session (Custom "COBOL debugger log")))
+        msgf (Format.kasprintf (send session "[COBOL debug] "))
     | Debug -> ()
   in
   { log }

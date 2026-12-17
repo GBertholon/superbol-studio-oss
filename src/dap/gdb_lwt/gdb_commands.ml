@@ -31,14 +31,14 @@ let quote s =
   Buffer.contents b
 
 (* Raises [Error] unless the class of [reply] is [expect] *)
-let check_reply ~expect command (reply : Mi_record.result) =
+let check_reply ~expect (reply : Mi_record.result) =
   if reply.class_ <> expect then
     let msg =
       match reply.class_ with
       | Mi_record.Error -> Mi_record.(rfield reply "msg" |> Value.string)
       | class_ -> "unexpected reply " ^ Mi_record.string_of_result_class class_
     in
-    raise (Error (Printf.sprintf "%s (from %s)" msg command))
+    raise (Error msg)
 
 (* [send_command gdb ~expect fmt ...] sends the GDB/MI command built from
    [fmt], and returns the reply of GDB if is has the correct reply class
@@ -47,7 +47,7 @@ let send_command gdb ~expect fmt =
   Printf.ksprintf
     (fun command ->
        let%lwt reply = Gdb_process.send_command gdb command in
-       check_reply ~expect command reply;
+       check_reply ~expect reply;
        Lwt.return reply)
     fmt
 
@@ -56,7 +56,7 @@ let send_unit_command gdb ~expect fmt =
   Printf.ksprintf
     (fun command ->
        let%lwt reply = Gdb_process.send_command gdb command in
-       check_reply ~expect command reply;
+       check_reply ~expect reply;
        Lwt.return_unit)
     fmt
 
@@ -135,8 +135,13 @@ let load_program gdb ?cwd ?(env = []) ~io ?(args = []) program =
         ~output_append:true ~error_file:stderr ~error_append:true
 
 let interpreter_exec_console gdb command =
-  send_unit_command gdb ~expect:Done "interpreter-exec console %s"
-    (quote command)
+  (* Any reply class is fine: the errors of the command are in its output,
+     and commands that resume the program get a [running] reply *)
+  let%lwt _reply, output =
+    Gdb_process.send_command_capturing_output gdb
+      (Printf.sprintf "interpreter-exec console %s" (quote command))
+  in
+  Lwt.return output
 
 (* Targets *)
 

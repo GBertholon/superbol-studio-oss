@@ -470,32 +470,42 @@ let handle_evaluate (session : Session.t)
     (args : Evaluate_command.Arguments.t) =
   let frame_id = Option.value ~default:0 args.frame_id in
   let thread_id, frame_level = decode_frame_id frame_id in
-  match args.context with
-  | Some (Watch | Variables | Hover) ->
-      let%lwt res_opt =
-        Session.with_debug_ctx session (fun ctx ->
-            Cobol_debugger.Variables.eval_expression ctx args.expression ~thread_id
-              ~frame_level)
-      in
-      let result = Option.value ~default:"not available" res_opt in
-      let presentation_hint =
-        Variable_presentation_hint.make ~kind:(Some Data) ()
-      in
-      Lwt.return
-      @@ Evaluate_command.Result.make ~variables_reference:0
-        ~presentation_hint:(Some presentation_hint) ~result ()
-  | Some (Repl | Clipboard | Custom _) | None ->
-      let%lwt result =
-        (* TODO: run the command in the thread and frame of [frame_id] *)
-        match%lwt
-          Session.with_debug_ctx session (fun ctx ->
-              Gdb_lwt.Commands.interpreter_exec_console ctx.gdb args.expression)
-        with
-        | () -> Lwt.return ""
-        | exception Gdb_lwt.Commands.Error s -> Lwt.return s
-      in
-      Lwt.return
-      @@ Evaluate_command.Result.make ~variables_reference:0 ~result ()
+  let is_gdb_command =
+    match args.context with
+    | Some (Watch | Variables | Hover | Clipboard) -> false
+    | Some (Repl | Custom _) | None ->
+        (* Commands for GDB start with '/', which cannot start a COBOL
+           expression *)
+        String.starts_with ~prefix:"/" args.expression
+  in
+  if is_gdb_command then
+    let command =
+      String.sub args.expression 1 (String.length args.expression - 1)
+    in
+    let%lwt output =
+      (* TODO: run the command in the thread and frame of [frame_id] *)
+      Session.with_debug_ctx session (fun ctx ->
+          Gdb_lwt.Commands.interpreter_exec_console ctx.gdb command)
+    in
+    let result =
+      if String.ends_with ~suffix:"\n" output then
+        String.sub output 0 (String.length output - 1)
+      else output
+    in
+    Lwt.return (Evaluate_command.Result.make ~variables_reference:0 ~result ())
+  else
+    let%lwt res_opt =
+      Session.with_debug_ctx session (fun ctx ->
+          Cobol_debugger.Variables.eval_expression ctx args.expression ~thread_id
+            ~frame_level)
+    in
+    let result = Option.value ~default:"not available" res_opt in
+    let presentation_hint =
+      Variable_presentation_hint.make ~kind:(Some Data) ()
+    in
+    Lwt.return
+    @@ Evaluate_command.Result.make ~variables_reference:0
+      ~presentation_hint:(Some presentation_hint) ~result ()
 
 let handle_goto_targets (session : Session.t)
     (args : Goto_targets_command.Arguments.t) =
