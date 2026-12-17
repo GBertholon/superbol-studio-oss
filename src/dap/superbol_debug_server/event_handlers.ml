@@ -49,13 +49,13 @@ let send_stopped_event (session : Session.t) gdb ~reason ~thread_id =
   | Other _ -> send Exception ()
   | Exited_normally -> on_program_exit session gdb 0
   | Exited exit_code -> on_program_exit session gdb exit_code
-  | Solib_event _ -> Lwt.return_unit (* never shown *)
+  | Solib_event _ -> send (Custom "shared library event") ()
 
 let on_stopped_event session (ctx : Cobol_debugger.Context.t) ~reason
     ~thread_id ~frame =
-  match%lwt Cobol_debugger.Execution.on_stopped ctx ~reason ~frame with
-  | true -> send_stopped_event session ctx.gdb ~reason ~thread_id
-  | false -> Lwt.return_unit
+  match%lwt Cobol_debugger.Execution.handle_spurious_stop ctx ~reason ~frame with
+  | true -> Lwt.return_unit
+  | false -> send_stopped_event session ctx.gdb ~reason ~thread_id
 
 let on_running_event (_session : Session.t) =
   (* TODO: send a [continued] event when the program was resumed without a

@@ -67,7 +67,11 @@ let libraries async_record key =
 let stop_reason logger async_record =
   let string key = Mi_record.(afield async_record key |> Value.string) in
   match string "reason" with
-  | "breakpoint-hit" -> Breakpoint_hit { temporary = string "disp" = "del" }
+  | "breakpoint-hit" ->
+      let breakpoint_number =
+        Mi_record.(afield async_record "bkptno" |> Value.int)
+      in
+      Breakpoint_hit { breakpoint_number }
   | "location-reached" -> Location_reached
   | "end-stepping-range" -> End_stepping_range
   | "function-finished" -> Function_finished

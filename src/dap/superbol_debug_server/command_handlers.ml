@@ -212,6 +212,30 @@ let handle_set_breakpoints (session : Session.t)
   in
   Lwt.return @@ Set_breakpoints_command.Result.make ~breakpoints ()
 
+let handle_set_function_breakpoints (session : Session.t)
+    (args : Set_function_breakpoints_command.Arguments.t) =
+  let%lwt () =
+    Session.with_debug_ctx session (fun ctx ->
+        let%lwt () = Cobol_debugger.Breakpoints.clear_functions ctx in
+        Lwt_list.iter_p
+          (fun (bp : Function_breakpoint.t) ->
+             let%lwt _added =
+               Cobol_debugger.Breakpoints.add ctx
+                 Cobol_debugger.Types.Breakpoint.
+                   {
+                     location = Function bp.name;
+                     condition = bp.condition;
+                     count_condition = bp.hit_condition;
+                   }
+             in
+             Lwt.return_unit)
+          args.breakpoints)
+  in
+  let breakpoints =
+    List.map (fun _ -> Breakpoint.make ~verified:true ()) args.breakpoints
+  in
+  Lwt.return (Set_function_breakpoints_command.Result.make ~breakpoints ())
+
 let handle_threads (session : Session.t)
     (_args : Threads_command.Arguments.t) =
   let%lwt threads =
@@ -591,6 +615,8 @@ let setup (session : Session.t) =
   set_handler (module Attach_command) handle_attach;
   set_handler (module Disconnect_command) handle_disconnect;
   set_handler (module Set_breakpoints_command) handle_set_breakpoints;
+  set_handler (module Set_function_breakpoints_command)
+    handle_set_function_breakpoints;
   set_handler (module Threads_command) handle_threads;
   set_handler (module Stack_trace_command) handle_stack_trace;
   set_handler (module Scopes_command) handle_scopes;
@@ -610,6 +636,8 @@ let setup (session : Session.t) =
     Capabilities.make ()
       ~supports_cancel_request:(Some true) (* Directly handled by [Debug_rpc] *)
       ~supports_configuration_done_request:(Some true)
+      ~supports_function_breakpoints:(Some true)
+      ~supports_hit_conditional_breakpoints:(Some true)
       ~supports_set_variable:(Some true)
   in
   set_handler (module Initialize_command) (fun _ _ -> Lwt.return capabilities)

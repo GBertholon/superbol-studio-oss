@@ -20,12 +20,15 @@ open Interop
 module SourceBreakpoint = struct
   include Class.Extend (Vscode.Breakpoint) ()
 
+  (* The arguments are positional in JS: absent optional arguments must be
+     passed as [undefined], which gen_js_api does not do for [?x] arguments
+     (it would pass a hit condition as the condition) *)
   include [%js:
     val make:
       location:Vscode.Location.t
-      -> ?enabled:bool
-      -> ?condition:string
-      -> ?hitCondition:string
+      -> enabled:bool or_undefined
+      -> condition:string or_undefined
+      -> hitCondition:string or_undefined
       -> unit
       -> t
     [@@js.new "__SUPERBOL__.vscode.SourceBreakpoint"]

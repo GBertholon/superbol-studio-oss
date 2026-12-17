@@ -93,10 +93,6 @@ let string_sub s start end_ =
 (* Turns an optional string into a string, mapping None to "" *)
 let unopt_string str_opt = match str_opt with None -> "" | Some s -> s
 
-(* Checks whether a string only contains digits *)
-let is_numeric s =
-  String.length s > 0 && String.for_all (fun c -> c >= '0' && c <= '9') s
-
 (* Returns the same list where the first element may or may
    not have been modified by the given function *)
 let map_hd f l = match l with e :: l -> f e :: l | l -> l
