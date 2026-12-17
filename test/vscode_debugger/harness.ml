@@ -424,7 +424,8 @@ let add_breakpoints ctx bps =
         let position = Vscode.Position.make ~line:(line - 1) ~character:0 in
         let location = Vscode.Location.make ~uri:(Vscode.Uri.file (path ctx file))
             ~rangeOrPosition:(`Position position) in
-        (SourceBreakpoint.make () ~location ~enabled ?condition ?hitCondition:hit
+        (SourceBreakpoint.make () ~location ~enabled:(Some enabled) ~condition
+           ~hitCondition:hit
          :> Vscode.Breakpoint.t)
     | Function name ->
         (FunctionBreakpoint.make () ~functionName:name :> Vscode.Breakpoint.t)

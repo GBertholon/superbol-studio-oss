@@ -22,7 +22,6 @@ type line = {
   c_line : int;
   root_c_file : string;
   fun_name : string;
-  end_perform_line : int;
   cobol_line : string; (* used by stack trace to show cobol code *)
 }
 
@@ -143,6 +142,9 @@ let re_procedure =
 
 let re_procedure_fix = Str.regexp_case_fold {|#line[ 	]\([0-9]+\)[ 	]".*\.c"|}
 
+(* Lines without code: blank, or with only a comment *)
+let re_no_code = Str.regexp {|^[ 	]*\(/\*.*\*/[ 	]*\)?$|}
+
 let re_attribute =
   Str.regexp_case_fold
     {|static[ 	]const[ 	]cob_field_attr[ 	]\(a_[0-9]+\).*{\(0x[0-9]+\),[ 	]*\([0-9-]*\),[ 	]*\([0-9-]*\),[ 	]*\(0x[0-9][0-9][0-9][0-9]\),.*|}
@@ -156,8 +158,6 @@ let re_field =
     {|static[ 	]+cob_field[ 	]+\([0-9a-z_]+\)[ 	]+=[ 	]+{\([0-9]+\),[ 	]+\([0-9a-z_]+\).+\&\(a_[0-9]+\).*/\*[ 	]+\([0-9a-z_\-]+\)[ 	]+\*/|}
 
 let re_file_include = Str.regexp_case_fold {|#include[ 	]+"\([0-9a-z_. 	-]+\)"|}
-let re_subroutine = Str.regexp_case_fold {|[ 	]Perform[ 	]|}
-let re_frame_ptr = Str.regexp_case_fold {|frame_ptr--;|}
 let ( // ) = Filename.concat
 
 let rec create cwd cob_files source_dirs =
@@ -227,18 +227,42 @@ and parse sm c_file =
     type global_acc = {
       lines : line list;
       fun_name : string;
-      perform_line : bool;
     }
 
-    type local_acc = { cob_file : string; c_line : int }
+    (* State of the C line of the last statement *)
+    type statement_c_line =
+      | Resolved
+      | Awaiting_fix  (* Given by the next #line directive to the C file *)
+      | Awaiting_code  (* May still be a line without code *)
+
+    type local_acc = {
+      cob_file : string;
+      c_line : int;
+      statement_c_line : statement_c_line;
+    }
   end in
   let rec parse_aux sm gacc c_file root_c_file =
     let c_file, cleaned_file = ensure_absolute sm c_file in
     let root_c_file = if root_c_file = "" then c_file else root_c_file in
-    let lacc = { cob_file = ""; c_line = 0 } in
+    let lacc = { cob_file = ""; c_line = 0; statement_c_line = Resolved } in
     let sm, gacc, _lacc =
       Util.fold_file_lines
         (fun (sm, gacc, lacc) line ->
+           (* GDB never stops on lines without code (e.g. the comment that
+              starts the code of PERFORM statements): map the statement to
+              the next line instead *)
+           let gacc, lacc =
+             if lacc.statement_c_line <> Awaiting_code then (gacc, lacc)
+             else if Util.matches re_no_code line
+                  && not (Util.matches re_procedure line) then
+               let lines =
+                 Util.map_hd
+                   (fun (l : line) -> { l with c_line = l.c_line + 1 })
+                   gacc.lines
+               in
+               ({ gacc with lines }, lacc)
+             else (gacc, { lacc with statement_c_line = Resolved })
+           in
            let sm, gacc, lacc =
              (* Handle includes (.c) *)
              if Util.matches re_file_include line then
@@ -287,7 +311,6 @@ and parse sm c_file =
                (* Match instruction lines between C and COBOL (.c) *)
              else if Util.matches re_procedure line && not (Util.has_group 2) then
                let cob_line = Util.group_int line 1 in
-               let perform_line = Util.matches re_subroutine line in
                let cobol_line = lookup_line_in_cobol_file lacc.cob_file cob_line in
                let line =
                  {
@@ -296,33 +319,24 @@ and parse sm c_file =
                    c_file;
                    c_line = lacc.c_line + 2;
                    fun_name = gacc.fun_name;
-                   end_perform_line = -1;
                    root_c_file;
                    cobol_line;
                  }
                in
                let lines = line :: gacc.lines in
-               (sm, { gacc with lines; perform_line }, lacc)
+               (sm, { gacc with lines }, { lacc with statement_c_line = Awaiting_fix })
                (* Fixup COBOL/C line (.c) *)
              else if Util.matches re_procedure_fix line then
-               let lines =
-                 Util.map_hd
-                   (fun (l : line) ->
-                      if l.fun_name = gacc.fun_name && l.cob_file = lacc.cob_file then
-                        let c_line = Util.group_int line 1 in
-                        { l with c_line }
-                      else l)
-                   gacc.lines
-               in
-
-               (sm, { gacc with lines }, lacc)
-               (* Handle end of perform blocks (.c) *)
-             else if gacc.perform_line && Util.matches re_frame_ptr line then
-               let end_perform_line = lacc.c_line + 1 in
-               let lines =
-                 Util.map_hd (fun l -> { l with end_perform_line }) gacc.lines
-               in
-               (sm, { gacc with lines }, lacc)
+               begin match gacc.lines with
+               | l :: lines
+                 when lacc.statement_c_line = Awaiting_fix
+                      && l.fun_name = gacc.fun_name
+                      && l.cob_file = lacc.cob_file ->
+                   let l = { l with c_line = Util.group_int line 1 } in
+                   (sm, { gacc with lines = l :: lines },
+                    { lacc with statement_c_line = Awaiting_code })
+               | _ -> (sm, gacc, { lacc with statement_c_line = Resolved })
+               end
                (* Handle attributes (.c.h) *)
                (* static const cob_field_attr a_3 = {0x10, 18, 0, 0x0000, NULL}; *)
              else if Util.matches re_attribute line then
@@ -433,7 +447,7 @@ and parse sm c_file =
     (sm, gacc)
   in
 
-  let gacc = { lines = []; fun_name = ""; perform_line = false } in
+  let gacc = { lines = []; fun_name = "" } in
   let sm, gacc = parse_aux sm gacc c_file "" in
   List.fold_left add_line sm gacc.lines
 
@@ -496,11 +510,6 @@ let get_line_cobol sm c_file c_line =
   Option.bind (StringMap.find_opt c_file sm.c_to_cob) (fun imap ->
       IntMap.find_opt c_line imap)
 
-let has_line_subroutine sm c_file c_line =
-  let c_file = normalize_filename c_file in
-  get_line_cobol sm c_file c_line
-  |> Option.fold ~none:(-1) ~some:(fun l -> l.end_perform_line)
-
 (* let has_line_c sm cob_file cob_line = *)
 (*   StringMap.exists (fun cob_file' imap -> *)
 (*       cob_file = cob_file' && IntMap.mem cob_line imap *)
@@ -517,8 +526,8 @@ let print fmt sm =
        Format.fprintf fmt "File: %s\n" file;
        IntMap.iter
          (fun line (tline : line) ->
-            Format.fprintf fmt "Line %d -> %s:%d (%s, %d)\n" line tline.cob_file
-              tline.cob_line tline.fun_name tline.end_perform_line)
+            Format.fprintf fmt "Line %d -> %s:%d (%s)\n" line tline.cob_file
+              tline.cob_line tline.fun_name)
          imap)
     sm.c_to_cob;
 
@@ -527,8 +536,8 @@ let print fmt sm =
        Format.fprintf fmt "File: %s\n" file;
        IntMap.iter
          (fun line (tline : line) ->
-            Format.fprintf fmt "Line %d -> %s:%d (%s, %d)\n" line tline.c_file
-              tline.c_line tline.fun_name tline.end_perform_line)
+            Format.fprintf fmt "Line %d -> %s:%d (%s)\n" line tline.c_file
+              tline.c_line tline.fun_name)
          imap)
     sm.cob_to_c;
 

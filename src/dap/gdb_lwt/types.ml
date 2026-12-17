@@ -27,7 +27,7 @@ type symbol = { line : int; name : string; type_ : string; description : string 
 type file_symbols = { filename : string; fullname : string; symbols : symbol list }
 
 type stop_reason =
-  | Breakpoint_hit of { temporary : bool }
+  | Breakpoint_hit of { breakpoint_number : int }
   | Location_reached
   | End_stepping_range
   | Function_finished

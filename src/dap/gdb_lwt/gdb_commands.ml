@@ -158,7 +158,8 @@ let exec_step gdb = send_unit_command gdb ~expect:Running "exec-step"
 let exec_finish gdb = send_unit_command gdb ~expect:Running "exec-finish"
 
 let exec_until gdb location =
-  send_unit_command gdb ~expect:Running "exec-until %s" (quote location)
+  (* Not quoted: GDB passes the argument as is to the CLI command until *)
+  send_unit_command gdb ~expect:Running "exec-until %s" location
 
 let exec_interrupt gdb = send_unit_command gdb ~expect:Done "exec-interrupt"
 
