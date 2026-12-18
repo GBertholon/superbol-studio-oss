@@ -33,3 +33,8 @@ ChangeLog since then:
   * `cancel` cancels queued requests, which are then answered as
     cancelled without being handled; it fails nicely for requests already
     handled
+
+* `debug_rpc`: `exec_command` reports failures with `Request_failed`, 
+  holding the short and the structured errors from the opposite side
+  * the short error sent for an `Error_with_message` is now its format,
+    as in @vscode/debugadapter, instead of the printed exception
