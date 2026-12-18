@@ -38,3 +38,5 @@ ChangeLog since then:
   holding the short and the structured errors from the opposite side
   * the short error sent for an `Error_with_message` is now its format,
     as in @vscode/debugadapter, instead of the printed exception
+
+* `debug_rpc`: Fix parsing mistakes on JSON with spaces
