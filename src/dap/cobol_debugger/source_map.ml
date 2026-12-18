@@ -520,6 +520,10 @@ let get_line_c sm cob_file cob_line =
   Option.bind (StringMap.find_opt cob_file sm.cob_to_c) (fun imap ->
       IntMap.find_opt cob_line imap)
 
+(* [has_file_cobol sm cob_file] tells if the code of [cob_file] is in [sm] *)
+let has_file_cobol sm cob_file =
+  StringMap.mem (normalize_filename cob_file) sm.cob_to_c
+
 let print fmt sm =
   StringMap.iter
     (fun file imap ->
