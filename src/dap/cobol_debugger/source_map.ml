@@ -266,10 +266,14 @@ and parse sm c_file =
            let sm, gacc, lacc =
              (* Handle includes (.c) *)
              if Util.matches re_file_include line then
-               let c_file = Util.group line 1 in
-               let c_file = Unix.realpath (Filename.dirname root_c_file // c_file) in
-               let sm, gacc = parse_aux sm gacc c_file root_c_file in
-               (sm, gacc, lacc)
+               let c_file = Filename.dirname root_c_file // Util.group line 1 in
+               (* Other includes than the generated ones may be quoted, like
+                  "windows.h" in modules generated for Windows *)
+               if not (Sys.file_exists c_file) then (sm, gacc, lacc)
+               else
+                 let c_file = Unix.realpath c_file in
+                 let sm, gacc = parse_aux sm gacc c_file root_c_file in
+                 (sm, gacc, lacc)
                (* Find Cobol file for given C file (.c, .c.h, .c.l.h) *)
                (* "Generated from dir/prog.cob" *)
                (* Cobol file name often relative but might be absolute *)

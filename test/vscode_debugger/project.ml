@@ -390,12 +390,17 @@ let cobc_problems ctx file =
       else None)
     (Vscode.Languages.getDiagnostics (Vscode.Uri.file (path ctx file)))
 
-(** Path to [command] in the [PATH]. *)
+(** Path to [command] in the [PATH]. On Windows, [where] gives a native path
+    (a [sh] from MSYS2 or Git would give a POSIX one), its first match being
+    the one that runs. *)
 let which command : string res =
   Promise.map (fun (r : Node.ChildProcess.return) ->
-      if r.exitCode = 0 then Ok (String.trim r.stdout)
-      else Error (command ^ " not found"))
-    (Node.ChildProcess.spawn "sh" [| "-c"; "command -v " ^ command |])
+      match String.split_on_char '\n' (String.trim r.stdout) with
+      | path :: _ when r.exitCode = 0 -> Ok (String.trim path)
+      | _ -> Error (command ^ " not found"))
+    (if Node.Process.platform = "win32"
+     then Node.ChildProcess.spawn "where" [| command |]
+     else Node.ChildProcess.spawn "sh" [| "-c"; "command -v " ^ command |])
 
 (* --- Debugging with F5 and Ctrl+F5 ------------------------------------------ *)
 
