@@ -111,6 +111,13 @@ val stack_list_frames
 (** Current frame *)
 val stack_info_frame : Gdb_process.t -> frame Lwt.t
 
+(** Number of frames in the stack of the current thread *)
+val stack_info_depth : Gdb_process.t -> int Lwt.t
+
+(** [stack_select_frame gdb level] selects the frame at [level] of the stack
+    of the current thread, e.g. for [exec_finish] to return from it. *)
+val stack_select_frame : Gdb_process.t -> int -> unit Lwt.t
+
 (** [stack_list_variables gdb ~thread ~frame] lists the names and values of
     the variables of [frame] in [thread]. *)
 val stack_list_variables

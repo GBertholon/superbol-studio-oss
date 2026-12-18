@@ -229,6 +229,15 @@ let stack_info_frame gdb =
   in
   Lwt.return Mi_record.(frame_of_value (rfield reply "frame"))
 
+let stack_info_depth gdb =
+  let%lwt (reply : Mi_record.result) =
+    send_command gdb ~expect:Done "stack-info-depth"
+  in
+  Lwt.return Mi_record.(rfield reply "depth" |> Value.int)
+
+let stack_select_frame gdb level =
+  send_unit_command gdb ~expect:Done "stack-select-frame %d" level
+
 let stack_list_variables gdb ~thread ~frame =
   let%lwt (reply : Mi_record.result) =
     send_command gdb ~expect:Done
