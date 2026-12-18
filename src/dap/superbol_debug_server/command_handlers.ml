@@ -275,7 +275,6 @@ let handle_stack_trace (session : Session.t)
   let stack_frames =
     List.map
       (fun (elem : Stack.t) ->
-         let name = String.trim (elem.function_ ^ " " ^ elem.line_contents) in
          let source =
            Source.make
              ~name:(Some (Filename.basename elem.file))
@@ -283,7 +282,8 @@ let handle_stack_trace (session : Session.t)
          in
          Stack_frame.make
            ~id:(encode_frame_id args.thread_id elem.level)
-           ~name ~source:(Some source) ~line:elem.line ~column:0 ())
+           ~name:elem.function_ ~source:(Some source) ~line:elem.line ~column:0
+           ())
       stack
   in
   Lwt.return @@ Stack_trace_command.Result.make ~stack_frames ()

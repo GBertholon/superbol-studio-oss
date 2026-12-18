@@ -575,7 +575,6 @@ module Stack = struct
     function_ : string;
     file : string;
     line : int;
-    line_contents : string;
   }
 end
 

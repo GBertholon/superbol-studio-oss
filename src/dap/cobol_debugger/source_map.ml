@@ -22,7 +22,6 @@ type line = {
   c_line : int;
   root_c_file : string;
   fun_name : string;
-  cobol_line : string; (* used by stack trace to show cobol code *)
 }
 
 type t = {
@@ -114,20 +113,6 @@ let get_c_file f = Filename.remove_extension (Filename.basename f) ^ ".c"
 let cob_encode_invalid_chars s =
   (* TODO: mimick libcob:encode_invalid_char *)
   Str.global_replace (Str.regexp_string "-") "__" s
-
-let lookup_line_in_cobol_file =
-  let current_cobol_filename = ref "" in
-  let current_cobol_file_contents = ref [||] in
-  fun file_cobol line_cobol ->
-    if file_cobol <> "" && !current_cobol_filename <> file_cobol then begin
-      current_cobol_filename := file_cobol;
-      let file_contents =
-        try Util.fold_file_lines (fun lines l -> l :: lines) [] file_cobol
-        with _ -> []
-      in
-      current_cobol_file_contents := Array.of_list (List.rev file_contents)
-    end;
-    try !current_cobol_file_contents.(line_cobol - 1) with _ -> ""
 
 let re_file_cobol =
   Str.regexp_case_fold
@@ -315,7 +300,6 @@ and parse sm c_file =
                (* Match instruction lines between C and COBOL (.c) *)
              else if Util.matches re_procedure line && not (Util.has_group 2) then
                let cob_line = Util.group_int line 1 in
-               let cobol_line = lookup_line_in_cobol_file lacc.cob_file cob_line in
                let line =
                  {
                    cob_file = lacc.cob_file;
@@ -324,7 +308,6 @@ and parse sm c_file =
                    c_line = lacc.c_line + 2;
                    fun_name = gacc.fun_name;
                    root_c_file;
-                   cobol_line;
                  }
                in
                let lines = line :: gacc.lines in
