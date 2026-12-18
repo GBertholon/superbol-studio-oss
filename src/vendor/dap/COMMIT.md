@@ -33,3 +33,5 @@ ChangeLog since then:
 
 * `debug_rpc`: `exec_command` reports failures with `Request_failed`, 
   holding the short and the structured errors from the opposite side
+
+* `debug_rpc`: Fix parsing mistakes on JSON with spaces
