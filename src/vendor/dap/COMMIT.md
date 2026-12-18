@@ -18,3 +18,7 @@ The generator needs node, with the `lodash` and `yargs` modules. From
     node gen_protocol.js -- mli debugAdapterProtocol.json > debug_protocol.mli
 
 ChangeLog since then:
+
+* `debug_protocol`: optional fields only have a default for yojson 
+  (`[@yojson.default None]`), so that `make` has type `?field:t -> ...` 
+  instead of `?field:t option -> ...`
