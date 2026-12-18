@@ -20,7 +20,12 @@ open Debug_protocol
 
 let debug_type = "superbol-gdb"
 let extension_id = "OCamlPro.SuperBOL"
-let event_timeout_ms = 10_000
+(* Longest wait for an event of the debug session: the GDB 11.2 of the
+   GnuCOBOL installer for Windows sometimes stalls for 21s *)
+let event_timeout_ms = 30_000
+
+(* Longest time a test may take, building its program included *)
+let test_timeout_ms = 120_000
 
 let log fmt = Printf.ksprintf Node.Console.log fmt
 
@@ -47,6 +52,16 @@ let expect_string ~what expected actual =
 (** Turns rejections of [p] (from VS Code) into [Error]s. *)
 let catch p =
   Promise.map (Result.map_error Node.JsError.message) (Promise.Result.from_catch p)
+
+(** [with_timeout ~ms ~what p] is [p], or an error if [p] has not resolved
+    after [ms] milliseconds: an unresponsive debug adapter then fails a test,
+    instead of blocking the whole run. *)
+let with_timeout ~ms ~what (p : ('a, string) result Promise.t) =
+  Promise.race_list
+    [ p;
+      Promise.map
+        (fun () -> Error (Printf.sprintf "timed out after %ds %s" (ms / 1000) what))
+        (sleep ms) ]
 
 (** Digits of [s] as a number, ignoring any other character (quotes,
     padding, etc.). *)
@@ -509,6 +524,7 @@ let attach ?(bps = []) ctx ~pid target : unit res =
 let command name =
   catch (Vscode.Commands.executeCommand ~args:[] ~command:("workbench.action.debug." ^ name))
   |> Promise.map (Result.map ignore)
+  |> with_timeout ~ms:event_timeout_ms ~what:("running the command " ^ name)
 
 let then_stop p =
   let open Promise.Result.Syntax in
@@ -531,16 +547,21 @@ let to_end name =
     VS Code may deactivate a session before reporting its termination, so
     wait for both. *)
 let session_gone ~timeout =
-  Promise.map ignore
-    (wait_for ~timeout ~recheck_on:[ sessions_changes ] (fun () ->
-         Debug.activeDebugSession () = None && !live_sessions = []))
+  wait_for ~timeout ~recheck_on:[ sessions_changes ] (fun () ->
+      Debug.activeDebugSession () = None && !live_sessions = [])
 
+(** Ends the debug session, if any, without waiting more than a few seconds
+    for an unresponsive debug adapter. *)
 let stop_debugging () =
   let open Promise.Syntax in
   let* () = match Debug.activeDebugSession () with
     | None -> Promise.return ()
-    | Some _ -> Promise.map ignore (Promise.Result.from_catch (Debug.stopDebugging ())) in
-  let* () = session_gone ~timeout:5000 in
+    | Some _ ->
+        Promise.map ignore
+          (with_timeout ~ms:5000 ~what:"stopping the debug session"
+             (catch (Debug.stopDebugging ()))) in
+  let* gone = session_gone ~timeout:5000 in
+  if not gone then log "  (the debug session did not end)";
   remove_all_breakpoints ();
   Queue.clear events;
   pending_stop := None;
@@ -663,9 +684,10 @@ let run_test ~workdir ~suite_name test : outcome Promise.t =
   let open Promise.Syntax in
   Buffer.clear diagnostics;
   let* result =
-    let open Promise.Result.Syntax in
-    let* ctx = test.prepare ~workdir in
-    test.body ctx in
+    with_timeout ~ms:test_timeout_ms ~what:"waiting for the test to end"
+      (let open Promise.Result.Syntax in
+       let* ctx = test.prepare ~workdir in
+       test.body ctx) in
   let* () = stop_debugging () in
   let label = match test.kind, result with
     | Expected, Ok () -> "ok      "

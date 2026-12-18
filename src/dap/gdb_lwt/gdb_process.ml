@@ -183,6 +183,12 @@ let on_gdb_output gdb ~push ~on_prompt line =
 
 (* Start and exit *)
 
+let exit gdb =
+  (* GDB process may die before its reply [^exit] is read *)
+  match%lwt send_command gdb "gdb-exit" with
+  | _ -> gdb.process#status
+  | exception (Exited exit_status) -> Lwt.return exit_status
+
 (* Settings that Gdb_lwt relies on, applied before any command *)
 let settings =
   [
@@ -197,12 +203,6 @@ let settings =
     "print repeats 1000";
     "charset UTF-8";
   ]
-
-let exit gdb =
-  (* GDB process may die before its reply [^exit] is read *)
-  match%lwt send_command gdb "gdb-exit" with
-  | _ -> gdb.process#status
-  | exception (Exited exit_status) -> Lwt.return exit_status
 
 (* [is_cygwin gdb] tells if [gdb] is a Cygwin program run by a native Windows
    server, which is not supported: such a GDB only understands POSIX paths,
@@ -219,12 +219,24 @@ let is_cygwin gdb =
         Lwt.return (String.length cwd > 0 && cwd.[0] = '/')
     | _ -> Lwt.return false
 
+(* The settings are sent as commands, and not given with [-iex] on the
+   command line: on Windows, the GDB of the MinGW-builds toolchain (shipped
+   with the GnuCOBOL installer) is a wrapper that splits arguments on
+   spaces. *)
+let apply_settings gdb =
+  Lwt_list.iter_s
+    (fun setting ->
+      let%lwt (reply : Mi_record.result) =
+        send_command gdb ("gdb-set " ^ setting)
+      in
+      (match reply.class_ with
+       | Mi_record.Done -> ()
+       | _ -> Log.warn gdb.logger (fun k -> k "GDB rejected setting: %s" setting));
+      Lwt.return_unit)
+    settings
+
 let spawn ~logger ~gdb_path =
-  let args =
-    Array.of_list
-      ([ gdb_path; "--interpreter=mi2"; "--quiet" ]
-       @ List.concat_map (fun setting -> [ "-iex"; "set " ^ setting ]) settings)
-  in
+  let args = [| gdb_path; "--interpreter=mi2"; "--quiet" |] in
   let process = Lwt_process.open_process_full ("", args) in
   let events, push = Lwt_stream.create () in
   let gdb =
@@ -266,7 +278,9 @@ let spawn ~logger ~gdb_path =
   if%lwt is_cygwin gdb then
     let%lwt _status = exit gdb in
     Lwt.fail Cygwin_gdb
-  else Lwt.return gdb
+  else
+    let%lwt () = apply_settings gdb in
+    Lwt.return gdb
 
 let events gdb = gdb.events
 
