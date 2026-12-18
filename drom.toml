@@ -479,6 +479,14 @@ dir = "src/lsp/cobol_procedure"
 # edit 'src/lsp/cobol_procedure/package.toml' for package-specific options
 
 [[package]]
+dir = "src/vendor/dap/debug_protocol"
+# edit 'src/vendor/dap/debug_protocol/package.toml' for package-specific options
+
+[[package]]
+dir = "src/vendor/dap/debug_rpc"
+# edit 'src/vendor/dap/debug_rpc/package.toml' for package-specific options
+
+[[package]]
 dir = "src/dap/superbol_debug_server"
 # edit 'src/dap/superbol_debug_server/package.toml' for package-specific options
 

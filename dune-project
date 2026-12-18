@@ -1098,6 +1098,49 @@
  )
 
 (package
+ (name debug_protocol)
+ (synopsis "Types of the Debug Adapter Protocol (vendored from ocaml-dap)")
+ (description "SuperBOL Studio OSS is a new platform for COBOL")
+ 
+  (sites
+    
+  )
+
+ (depends
+   (ocaml (>= 4.14.2))
+   (yojson ( >= 2.2 ))
+   ppx_here
+   ppx_deriving_yojson
+   ppx_deriving
+   odoc
+   (dune (and ( >= 3.17.0 )( < 3.19.0 )))
+  )
+ )
+
+(package
+ (name debug_rpc)
+ (synopsis "Debug Adapter Protocol RPC, with Lwt (vendored from ocaml-dap)")
+ (description "SuperBOL Studio OSS is a new platform for COBOL")
+ 
+  (sites
+    
+  )
+
+ (depends
+   (ocaml (>= 4.14.2))
+   (react ( >= 1.2 ))
+   (lwt (and ( >= 5 )( < 5.9 )))
+   logs
+   (debug_protocol (= :version))
+   (angstrom-lwt-unix ( >= 0.16.1 ))
+   (angstrom ( >= 0.16.1 ))
+   lwt_ppx
+   odoc
+   (dune (and ( >= 3.17.0 )( < 3.19.0 )))
+  )
+ )
+
+(package
  (name superbol_debug_server)
  (synopsis "SuperBOL Studio OSS Project")
  (description "SuperBOL Studio OSS is a new platform for COBOL")
@@ -1115,7 +1158,8 @@
    (gdb_lwt (= :version))
    (fmt ( >= 0.11.0 ))
    (ez_pipe (= :version))
-   (dap ( >= 1.1.0 ))
+   (debug_rpc (= :version))
+   (debug_protocol (= :version))
    (cobol_debugger (= :version))
    (angstrom ( >= 0.16.1 ))
    ppx_deriving_yojson

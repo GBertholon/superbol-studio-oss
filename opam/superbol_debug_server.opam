@@ -56,7 +56,8 @@ depends: [
   "gdb_lwt" {= version}
   "fmt" {>= "0.11.0"}
   "ez_pipe" {= version}
-  "dap" {>= "1.1.0"}
+  "debug_rpc" {= version}
+  "debug_protocol" {= version}
   "cobol_debugger" {= version}
   "angstrom" {>= "0.16.1"}
   "ppx_deriving_yojson" {}

@@ -5,7 +5,7 @@ version:0.9.0
 
 # hash of toml configuration files
 # used for generation of all files
-1405392fa7472e81520aabb2d124446a:.
+823a2656a4b60a2ca4452324e8594ac4:.
 # end context for .
 
 # begin context for .github/workflows/workflow.yml
@@ -20,7 +20,7 @@ c45749b93d3b3ea32e8b56a62ad2bf92:.github/workflows/workflow.yml
 
 # begin context for Makefile
 # file Makefile
-0ccfcc95390d4bdb8da8ba1762eb0776:Makefile
+dc495a50fc30c3e445d138612a9db3d8:Makefile
 # end context for Makefile
 
 # begin context for docs/README.txt
@@ -57,7 +57,7 @@ ac156313d636d065df232dfcdd2572e4:drom.toml
 
 # begin context for dune-project
 # file dune-project
-2b03f892d07ff479f5f80b7a00271c44:dune-project
+57774ea24659ef1b2ce7945a76a60f0b:dune-project
 # end context for dune-project
 
 # begin context for opam/autofonce.opam
@@ -190,6 +190,16 @@ e078c611a887dd36948a903a0f14adc0:opam/cobol_ptree.opam
 687a050e6f8fcea44c9eb05023021f5d:opam/cobol_unit.opam
 # end context for opam/cobol_unit.opam
 
+# begin context for opam/debug_protocol.opam
+# file opam/debug_protocol.opam
+0a16c8cc475e56b7afc1fb57f6d5f433:opam/debug_protocol.opam
+# end context for opam/debug_protocol.opam
+
+# begin context for opam/debug_rpc.opam
+# file opam/debug_rpc.opam
+f29716300790eb414464cb6a86cc7ca0:opam/debug_rpc.opam
+# end context for opam/debug_rpc.opam
+
 # begin context for opam/ebcdic_lib.opam
 # file opam/ebcdic_lib.opam
 9eb7b9b1fde0b3a44402cda9922ca67d:opam/ebcdic_lib.opam
@@ -292,7 +302,7 @@ ff8cba3873fe5f1e018ab1512a3da22a:opam/superbol_cache.opam
 
 # begin context for opam/superbol_debug_server.opam
 # file opam/superbol_debug_server.opam
-26e420698a3c5b5d4b6155db5185bd45:opam/superbol_debug_server.opam
+6da37b7bf0fd6ccc607114448eb6ff5f:opam/superbol_debug_server.opam
 # end context for opam/superbol_debug_server.opam
 
 # begin context for opam/superbol_free_lib.opam
@@ -622,7 +632,7 @@ a18438bf6e347bb93779045b0a7006d1:src/dap/gdb_lwt/version.mlt
 
 # begin context for src/dap/superbol_debug_server/dune
 # file src/dap/superbol_debug_server/dune
-e993e70f826ddd13b7b963774746e983:src/dap/superbol_debug_server/dune
+4a076bd527d993a4c46a4b6c33f0ab36:src/dap/superbol_debug_server/dune
 # end context for src/dap/superbol_debug_server/dune
 
 # begin context for src/dap/superbol_debug_server/index.mld
@@ -1139,6 +1149,26 @@ d185c1f3bd851d1f329c33cf7e5f0d1f:src/tramabol/tramabol/dune
 # file src/tramabol/tramabol_lib/version.mlt
 a18438bf6e347bb93779045b0a7006d1:src/tramabol/tramabol_lib/version.mlt
 # end context for src/tramabol/tramabol_lib/version.mlt
+
+# begin context for src/vendor/dap/debug_protocol/dune
+# file src/vendor/dap/debug_protocol/dune
+1a453604cf2d1010ff820533fb219710:src/vendor/dap/debug_protocol/dune
+# end context for src/vendor/dap/debug_protocol/dune
+
+# begin context for src/vendor/dap/debug_protocol/index.mld
+# file src/vendor/dap/debug_protocol/index.mld
+f68611d5c58876db1d5501c0669f8a31:src/vendor/dap/debug_protocol/index.mld
+# end context for src/vendor/dap/debug_protocol/index.mld
+
+# begin context for src/vendor/dap/debug_rpc/dune
+# file src/vendor/dap/debug_rpc/dune
+5c8af8b4334255b6ab99b4b3bc647b5a:src/vendor/dap/debug_rpc/dune
+# end context for src/vendor/dap/debug_rpc/dune
+
+# begin context for src/vendor/dap/debug_rpc/index.mld
+# file src/vendor/dap/debug_rpc/index.mld
+ec9adb97b66da3ecbce7d6eeced7d7af:src/vendor/dap/debug_rpc/index.mld
+# end context for src/vendor/dap/debug_rpc/index.mld
 
 # begin context for src/vendor/ez_toml/dune
 # file src/vendor/ez_toml/dune
