@@ -44,7 +44,7 @@ module Message = struct
       | Gdb_start_error -> 202
       | Variable_not_settable -> 301
     in
-    make ~id ~show_user:(Some true)
+    make ~id ~show_user:true
 end
 
 (** [raise_error ~kind fmt] raises the error message [fmt], of kind [kind], to be

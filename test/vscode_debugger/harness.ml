@@ -641,8 +641,8 @@ let evaluate ?(context = Evaluate_command.Arguments.Context.Watch)
       let open Promise.Result.Syntax in
       let+ result =
         request (module Evaluate_command)
-          (Evaluate_command.Arguments.make ~expression ~frame_id:(Some f.id)
-             ~context:(Some context) ()) in
+          (Evaluate_command.Arguments.make ~expression ~frame_id:f.id ~context ())
+      in
       result.result
 
 let set_variable ~reference name value : string res =

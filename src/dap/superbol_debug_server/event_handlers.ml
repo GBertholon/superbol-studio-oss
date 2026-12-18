@@ -38,13 +38,11 @@ let on_program_exit (session : Session.t) gdb exit_code =
 let send_stopped_event (session : Session.t) gdb ~reason ~thread_id =
   let send reason ?all_threads_stopped () =
     Debug_rpc.send_event session.client (module Stopped_event)
-      (Stopped_event.Payload.make ~reason ?all_threads_stopped
-         ~thread_id ())
+      (Stopped_event.Payload.make ~reason ?all_threads_stopped ?thread_id ())
   in
   match reason with
   | Breakpoint_hit _ | Location_reached | End_stepping_range
-  | Function_finished ->
-      send Step ~all_threads_stopped:(Some true) ()
+  | Function_finished -> send Step ~all_threads_stopped:true ()
   | Signal_received -> send (Custom "signal received") ()
   | Other _ -> send Exception ()
   | Exited_normally -> on_program_exit session gdb 0
@@ -95,7 +93,7 @@ let on_output_event (session : Session.t) kind output =
         | Log | Console -> Console
       in
       Debug_rpc.send_event session.client (module Output_event)
-        (Output_event.Payload.make ~category:(Some category) ~output ())
+        (Output_event.Payload.make ~category ~output ())
 
 let on_event session ctx (event : event) =
   match event with
