@@ -56,12 +56,11 @@ skip = ["main.ml"]
 angstrom = ">=0.16.1"
 ocplib_stuff = "0.4.0"
 cobol_debugger = "version"
+debug_protocol = "version"
+debug_rpc = "version"
 ez_pipe = "version"
 gdb_lwt = "version"
 yojson = ">=2.2"
-[dependencies.dap]
-libname = "dap.types dap.rpc_lwt"
-version = ">=1.1.0"
 [dependencies.fmt]
 libname = "fmt fmt.tty"
 version = ">=0.11.0"

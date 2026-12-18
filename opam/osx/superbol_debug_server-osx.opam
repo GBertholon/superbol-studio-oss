@@ -58,7 +58,8 @@ depends: [
   "gdb_lwt-osx" {= version}
   "fmt-osx" {>= "0.11.0"}
   "ez_pipe-osx" {= version}
-  "dap-osx" {>= "1.1.0"}
+  "debug_rpc-osx" {= version}
+  "debug_protocol-osx" {= version}
   "cobol_debugger-osx" {= version}
   "angstrom-osx" {>= "0.16.1"}
   "ppx_deriving_yojson" {}
