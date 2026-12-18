@@ -182,16 +182,15 @@ let handle_disconnect (session : Session.t)
       Lwt.return_unit
 
 (* Breakpoint reported to the client, from the [status] of its insertion *)
-let reported_breakpoint ~line
+let reported_breakpoint ?line
     (status : Cobol_debugger.Breakpoints.breakpoint_status) =
   match status with
   | Inserted | Pending ->
       (* TODO: report pending breakpoints as such, and update them with
          breakpoint events once inserted or rejected *)
-      Breakpoint.make ~verified:true ~line ()
+      Breakpoint.make ~verified:true ?line ()
   | Rejected msg ->
-      Breakpoint.make ~verified:false ~reason:(Some Failed)
-        ~message:(Some msg) ~line ()
+      Breakpoint.make ~verified:false ~reason:Failed ~message:msg ?line ()
 
 let handle_set_breakpoints (session : Session.t)
     (args : Set_breakpoints_command.Arguments.t) =
@@ -212,7 +211,7 @@ let handle_set_breakpoints (session : Session.t)
                      count_condition = bp.hit_condition;
                    }
              in
-             Lwt.return (reported_breakpoint ~line:(Some bp.line) status))
+             Lwt.return (reported_breakpoint ~line:bp.line status))
           bkpts)
   in
   Lwt.return @@ Set_breakpoints_command.Result.make ~breakpoints ()
@@ -233,7 +232,7 @@ let handle_set_function_breakpoints (session : Session.t)
                      count_condition = bp.hit_condition;
                    }
              in
-             Lwt.return (reported_breakpoint ~line:None status))
+             Lwt.return (reported_breakpoint status))
           args.breakpoints)
   in
   Lwt.return (Set_function_breakpoints_command.Result.make ~breakpoints ())
@@ -276,13 +275,12 @@ let handle_stack_trace (session : Session.t)
     List.map
       (fun (elem : Stack.t) ->
          let source =
-           Source.make
-             ~name:(Some (Filename.basename elem.file))
-             ~path:(Some elem.file) ~source_reference:(Some 0) ()
+           Source.make ~name:(Filename.basename elem.file) ~path:elem.file
+             ~source_reference:0 ()
          in
          Stack_frame.make
            ~id:(encode_frame_id args.thread_id elem.level)
-           ~name:elem.function_ ~source:(Some source) ~line:elem.line ~column:0
+           ~name:elem.function_ ~source ~line:elem.line ~column:0
            ())
       stack
   in
@@ -347,8 +345,8 @@ let make_var_ref session (dv : Debugger_variable.t) cat =
   else 0
 
 let make_var (dv : Debugger_variable.t) value var_ref =
-  Variable.make ~name:dv.cob_name ~evaluate_name:(Some dv.cob_name)
-    ~type_:(Some dv.displayable_type) ~value ~variables_reference:var_ref ()
+  Variable.make ~name:dv.cob_name ~evaluate_name:dv.cob_name
+    ~type_:dv.displayable_type ~value ~variables_reference:var_ref ()
 
 let to_debug_protocol_variable session (dv : Debugger_variable.t) cat =
   let reference = make_var_ref session dv cat in
@@ -365,7 +363,7 @@ let to_debug_protocol_variable_with_details session (dv : Debugger_variable.t) =
         (fun vars (detail : Variable_detail.t) ->
            let v =
              Variable.make ~name:detail.name ~value:detail.value
-               ~evaluate_name:(Some dv.cob_name) ~type_:(Some detail.type_)
+               ~evaluate_name:dv.cob_name ~type_:detail.type_
                ~variables_reference:0 ()
            in
            v :: vars)
@@ -374,7 +372,7 @@ let to_debug_protocol_variable_with_details session (dv : Debugger_variable.t) =
   in
   let v =
     Variable.make ~name:"value" ~value:dv.value
-      ~evaluate_name:(Some dv.cob_name) ~variables_reference:0 ()
+      ~evaluate_name:dv.cob_name ~variables_reference:0 ()
   in
   v :: vars
 
@@ -503,11 +501,11 @@ let handle_evaluate (session : Session.t)
     in
     let result = Option.value ~default:"not available" res_opt in
     let presentation_hint =
-      Variable_presentation_hint.make ~kind:(Some Data) ()
+      Variable_presentation_hint.make ~kind:Data ()
     in
     Lwt.return
     @@ Evaluate_command.Result.make ~variables_reference:0
-      ~presentation_hint:(Some presentation_hint) ~result ()
+      ~presentation_hint ~result ()
 
 (* Optionals *)
 
@@ -585,7 +583,7 @@ let handle_set_variable (session : Session.t)
         in
         let%lwt () =
           let payload =
-            Invalidated_event.Payload.make ~areas:(Some areas) ()
+            Invalidated_event.Payload.make ~areas ()
           in
           Debug_rpc.send_event session.client (module Invalidated_event) payload
         in
@@ -624,10 +622,10 @@ let setup (session : Session.t) =
   (* Capabilities supported by the commands above: keep them in sync. *)
   let capabilities =
     Capabilities.make ()
-      ~supports_cancel_request:(Some true) (* Directly handled by [Debug_rpc] *)
-      ~supports_configuration_done_request:(Some true)
-      ~supports_function_breakpoints:(Some true)
-      ~supports_hit_conditional_breakpoints:(Some true)
-      ~supports_set_variable:(Some true)
+      ~supports_cancel_request:true (* Directly handled by [Debug_rpc] *)
+      ~supports_configuration_done_request:true
+      ~supports_function_breakpoints:true
+      ~supports_hit_conditional_breakpoints:true
+      ~supports_set_variable:true
   in
   set_handler (module Initialize_command) (fun _ _ -> Lwt.return capabilities)

@@ -19,7 +19,7 @@
 let send (session : Session.t) prefix output =
   Lwt.async (fun () ->
       Debug_rpc.send_event session.client (module Debug_protocol.Output_event)
-        (Debug_protocol.Output_event.Payload.make ~category:(Some Console)
+        (Debug_protocol.Output_event.Payload.make ~category:Console
            ~output:(Printf.sprintf "%s%s\n" prefix output) ()))
 
 let debug (session : Session.t) msgf =
