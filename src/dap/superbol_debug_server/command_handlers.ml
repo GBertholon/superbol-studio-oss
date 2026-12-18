@@ -179,47 +179,50 @@ let handle_disconnect (session : Session.t)
       let%lwt _status = Gdb_lwt.Process.exit ctx.gdb in
       Lwt.return_unit
 
+(* Breakpoint reported to the client, from the [status] of its insertion *)
+let reported_breakpoint ~line
+    (status : Cobol_debugger.Breakpoints.breakpoint_status) =
+  match status with
+  | Inserted | Pending ->
+      (* TODO: report pending breakpoints as such, and update them with
+         breakpoint events once inserted or rejected *)
+      Breakpoint.make ~verified:true ~line ()
+  | Rejected msg ->
+      Breakpoint.make ~verified:false ~reason:(Some Failed)
+        ~message:(Some msg) ~line ()
+
 let handle_set_breakpoints (session : Session.t)
     (args : Set_breakpoints_command.Arguments.t) =
   (* NOTE: path is actually always defined *)
   let path = Option.value ~default:"" args.source.path in
   let bkpts = args.breakpoints |> Option.value ~default:[] in
-  let%lwt () =
+  let%lwt breakpoints =
     Session.with_debug_ctx session (fun ctx ->
         let%lwt () = Cobol_debugger.Breakpoints.clear_file ctx path in
-        let all =
-          List.fold_left
-            (fun acc (bp : Source_breakpoint.t) ->
-               let bp =
+        Lwt_list.map_p
+          (fun (bp : Source_breakpoint.t) ->
+             let%lwt status =
+               Cobol_debugger.Breakpoints.add ctx
                  Cobol_debugger.Types.Breakpoint.
                    {
                      location = FileLine { file = path; line = bp.line };
                      condition = bp.condition;
                      count_condition = bp.hit_condition;
                    }
-               in
-               Cobol_debugger.Breakpoints.add ctx bp :: acc)
-            [] bkpts
-        in
-        let%lwt _bp_opt_list = Lwt.all all in
-        Lwt.return_unit)
-  in
-  let breakpoints =
-    List.map
-      (fun (bp : Source_breakpoint.t) ->
-         Breakpoint.make ~verified:true ~line:(Some bp.line) ())
-      bkpts
+             in
+             Lwt.return (reported_breakpoint ~line:(Some bp.line) status))
+          bkpts)
   in
   Lwt.return @@ Set_breakpoints_command.Result.make ~breakpoints ()
 
 let handle_set_function_breakpoints (session : Session.t)
     (args : Set_function_breakpoints_command.Arguments.t) =
-  let%lwt () =
+  let%lwt breakpoints =
     Session.with_debug_ctx session (fun ctx ->
         let%lwt () = Cobol_debugger.Breakpoints.clear_functions ctx in
-        Lwt_list.iter_p
+        Lwt_list.map_p
           (fun (bp : Function_breakpoint.t) ->
-             let%lwt _added =
+             let%lwt status =
                Cobol_debugger.Breakpoints.add ctx
                  Cobol_debugger.Types.Breakpoint.
                    {
@@ -228,11 +231,8 @@ let handle_set_function_breakpoints (session : Session.t)
                      count_condition = bp.hit_condition;
                    }
              in
-             Lwt.return_unit)
+             Lwt.return (reported_breakpoint ~line:None status))
           args.breakpoints)
-  in
-  let breakpoints =
-    List.map (fun _ -> Breakpoint.make ~verified:true ()) args.breakpoints
   in
   Lwt.return (Set_function_breakpoints_command.Result.make ~breakpoints ())
 
@@ -507,26 +507,6 @@ let handle_evaluate (session : Session.t)
     @@ Evaluate_command.Result.make ~variables_reference:0
       ~presentation_hint:(Some presentation_hint) ~result ()
 
-let handle_goto_targets (session : Session.t)
-    (args : Goto_targets_command.Arguments.t) =
-  let name = Option.get args.source.name in
-  let path = Option.get args.source.path in
-  let line = Obj.magic 0 in
-  let column = Obj.magic 0 in
-  let%lwt () =
-    Session.with_gdb session @@ fun gdb ->
-    (* TODO: translate the COBOL location into C *)
-    let location = if path = "" then string_of_int line else path ^ ":" ^ string_of_int line in
-    let%lwt _number = Gdb_lwt.Commands.break_insert gdb ~temporary:true location in
-    Gdb_lwt.Commands.exec_step gdb
-  in
-  let targets = [ Goto_target.make ~id:1 ~label:name ?column ~line () ] in
-  Lwt.return @@ Goto_targets_command.Result.make ~targets ()
-
-(* NOTE: goto actually performed in handle_goto_targets *)
-let handle_goto _session (_args : Goto_command.Arguments.t) =
-  Lwt.return_unit
-
 (* Optionals *)
 
 let handle_configuration_done (session : Session.t)
@@ -637,8 +617,6 @@ let setup (session : Session.t) =
   set_handler (module Step_in_command) handle_step_in;
   set_handler (module Step_out_command) handle_step_out;
   set_handler (module Evaluate_command) handle_evaluate;
-  set_handler (module Goto_targets_command) handle_goto_targets;
-  set_handler (module Goto_command) handle_goto;
   set_handler (module Configuration_done_command) handle_configuration_done;
   set_handler (module Set_variable_command) handle_set_variable;
   (* Capabilities supported by the commands above: keep them in sync. *)
