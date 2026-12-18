@@ -16,6 +16,8 @@ type t = {
 
 exception Error_with_message of Message.t
 
+exception Request_failed of Response.Message.t option * Message.t option
+
 type progress = <
   start : unit -> unit Lwt.t;
   update : int -> int -> unit Lwt.t;
@@ -93,8 +95,15 @@ let rec exec_command : type arg res. t -> (module COMMAND with type Arguments.t 
         Lwt.fail Lwt.Canceled
       )
     in
-    let res_body = The_command.Result.of_yojson res.body |> Result.get_ok in
-    Lwt.return res_body
+    if res.success then
+      Lwt.return (The_command.Result.of_yojson res.body |> Result.get_ok)
+    else
+      let error =
+        match Error_response.Body.of_yojson res.body with
+        | Ok { error } -> error
+        | Error _ -> None
+      in
+      Lwt.fail (Request_failed (res.message, error))
 
 class c_progress rpc request_id title =
   let progress_id = next_seq rpc |> string_of_int in

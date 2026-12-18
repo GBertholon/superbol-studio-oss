@@ -30,3 +30,6 @@ ChangeLog since then:
     are sent while a request is handled, and not after its response
   * `send_event` now wait until the event is actually sent
   * `cancel` is ignored for requests already handled instead of failing
+
+* `debug_rpc`: `exec_command` reports failures with `Request_failed`, 
+  holding the short and the structured errors from the opposite side
