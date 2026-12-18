@@ -15,7 +15,4 @@
 (** Registers the [superbol-gdb] debugger, which runs the DAP server of the
     superbol executable (e.g, [superbol-free dap]).  Does nothing when that
     executable is the JS one, as it has no DAP server. *)
-val register
-  : superbol_exe_prefix:string
-  -> Vscode.ExtensionContext.t
-  -> unit
+val register : Superbol_instance.t -> unit

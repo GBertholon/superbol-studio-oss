@@ -32,7 +32,7 @@ let activate ~superbol_exe_prefix (extension: Vscode.ExtensionContext.t) =
     ~type_:Superbol_tasks.type_
     ~provider:(Superbol_tasks.provider instance);
   Superbol_instance.start_autorestarter instance;
-  Superbol_debugger.register ~superbol_exe_prefix extension;
+  Superbol_debugger.register instance;
 
   Superbol_commands.register_all extension instance;
   Superbol_cache_status.start instance

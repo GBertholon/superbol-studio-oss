@@ -42,6 +42,8 @@ let client { language_client; _ } = language_client
 
 let context { context; _ } = context
 
+let superbol_exe_prefix { superbol_exe_prefix; _ } = superbol_exe_prefix
+
 let cli_invocation { context; superbol_exe_prefix; _ } =
   Superbol_languageclient.cli_invocation ~context ~superbol_exe_prefix
 

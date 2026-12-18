@@ -239,6 +239,30 @@ let handle_find_procedure registry params =
     end |>
   Option.get
 
+let handle_find_data_name registry params =
+  let params =
+    TextDocumentPositionParams.t_of_yojson
+      (Jsonrpc.Structured.yojson_of_t params)
+  in
+  try_with_checked_doc registry params.textDocument
+    ~f:begin fun ~doc Cobol_typeck.Outputs.{ group; _ } ->
+      let filename = Lsp_utils.path_of_uri params.textDocument.uri in
+      let element =
+        Lsp_lookup.element_at_position ~filename params.position group
+          doc.artifacts
+      in
+      match element.element_at_position with
+      | Some (Data_name qn | Data_full_name qn) ->
+          let name_loc = Lsp_lookup.baseloc_of_qualname qn in
+          if Lsp_lookup.is_in_srcloc ~filename params.position name_loc then
+            Some (Lsp_position.range_of_srcloc_in ~filename name_loc)
+          else None
+      | Some (Data_item _ | Proc_name _ | Preproc_or_compilation_variable_ref _)
+      | None ->
+          None
+    end
+  |> Option.fold ~none:`Null ~some:Range.yojson_of_t
+
 (** {3 Definitions} *)
 
 
@@ -954,6 +978,9 @@ let on_request
     | UnknownRequest { meth = "superbol/findProcedure";
                        params = Some param } ->
         Ok (handle_find_procedure registry param, state)
+    | UnknownRequest { meth = "superbol/findDataName";
+                       params = Some param } ->
+        Ok (handle_find_data_name registry param, state)
     | TextDocumentDeclaration  (* TextDocumentPositionParams.t.t *) _
     | TextDocumentTypeDefinition  (* TypeDefinitionParams.t.t *) _
     | TextDocumentImplementation  (* ImplementationParams.t.t *) _
