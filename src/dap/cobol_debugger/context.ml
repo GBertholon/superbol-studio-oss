@@ -40,19 +40,24 @@ type stepped_statement = {
   c_location : (string * int) option;
 }
 
-(* What the program is run for *)
 type step_action =
-  | Stop_anywhere
-      (* Every stop is shown, as is: the program was not resumed by the
-         client (e.g. by a console command) *)
-  | Continue  (* Until a breakpoint, a signal, or the end *)
+  | Stop_anywhere 
+      (* Stop anywhere including outside COBOL. 
+         Used when the program was not resumed from COBOL *)
+  | Continue  (* Continue until a breakpoint, a signal, or the end *)
   | Stop_at_next_statement
-      (* The next COBOL statement, in performed paragraphs and called
+      (* Stop at the next COBOL statement, in performed paragraphs and called
          programs too *)
-  | Stop_after_statement of stepped_statement option
-      (* The COBOL statement after the stepped statement and what it performs
-         or calls; without it, the next statement of the program or of its
-         callers *)
+  | Stop_after_statement of {
+      (* If set, stop after the end of this COBOL statement; 
+         If not, stop at the next COBOL statement of the same stack frame. *)
+      statement : stepped_statement option;
+      (* Depth in the C stack where the step ends: when stopped deeper 
+         (e.g. on the loading of a library, in a function called by the 
+         statement). *)
+      stack_depth : int;
+    }
+
 
 (* COBOL state of a debugging session *)
 type t = {

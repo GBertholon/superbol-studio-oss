@@ -53,11 +53,16 @@ let step_over (ctx : Context.t) =
     | Some file, Some line -> Some (file, line)
     | _ -> None
   in
+  let%lwt stack_depth = Gdb_lwt.Commands.stack_info_depth ctx.gdb in
   ctx.step_action <-
     Stop_after_statement
-      (Option.map
-         (fun perform_frame -> Context.{ perform_frame; c_location })
-         perform_frame);
+      {
+        statement =
+          Option.map
+            (fun perform_frame -> Context.{ perform_frame; c_location })
+            perform_frame;
+        stack_depth;
+      };
   (* exec-next follows the jumps to performed paragraphs, which are in the
      same C function: [handle_step_end] skips them *)
   Gdb_lwt.Commands.exec_next ctx.gdb
@@ -71,22 +76,28 @@ let step_into (ctx : Context.t) =
 (* Executes the rest of the performed paragraph, or of the program if no
    paragraph is performed, then pauses at the next statement *)
 let step_out (ctx : Context.t) =
+  let%lwt stack_depth = Gdb_lwt.Commands.stack_info_depth ctx.gdb in
   match%lwt current_perform_frame ctx with
   | Some perform_frame when perform_frame.depth > 0 ->
       (* Proceed as if stepping over the PERFORM statement that led here: this
          also skips the next iterations of that PERFORM *)
       ctx.step_action <-
         Stop_after_statement
-          (Some
-             {
-               perform_frame =
-                 { perform_frame with depth = perform_frame.depth - 1 };
-               c_location = None;
-             });
+          {
+            statement =
+              Some
+                {
+                  perform_frame =
+                    { perform_frame with depth = perform_frame.depth - 1 };
+                  c_location = None;
+                };
+            stack_depth;
+          };
       run_until_perform_returns ctx perform_frame.depth
   | _ ->
       (* Proceed as if stepping over the CALL statement that led here *)
-      ctx.step_action <- Stop_after_statement None;
+      ctx.step_action <-
+        Stop_after_statement { statement = None; stack_depth = stack_depth - 1 };
       Gdb_lwt.Commands.exec_finish ctx.gdb
 
 (* [resume_step_action ctx] carries on the step action after a stop that does
@@ -101,7 +112,18 @@ let resume_step_action (ctx : Context.t) =
   | Stop_anywhere -> Lwt.return false
   | Continue -> resume_with Gdb_lwt.Commands.exec_continue
   | Stop_at_next_statement -> resume_with Gdb_lwt.Commands.exec_step
-  | Stop_after_statement _ -> resume_with Gdb_lwt.Commands.exec_next
+  | Stop_after_statement { stack_depth; _ } ->
+      let%lwt depth = Gdb_lwt.Commands.stack_info_depth ctx.gdb in
+      if depth > stack_depth then
+        (* Stopped in a function called by the statement (e.g. on the loading
+           of a library, which GDB reports in the loader on Windows, where
+           [exec_next] would step through the loader function by function):
+           return to the frame of the step *)
+        let%lwt () =
+          Gdb_lwt.Commands.stack_select_frame ctx.gdb (depth - stack_depth - 1)
+        in
+        resume_with Gdb_lwt.Commands.exec_finish
+      else resume_with Gdb_lwt.Commands.exec_next
 
 (* [handle_step_end ctx ~frame] carries on the step action after the end of a
    GDB step at [frame], unless the action ends there. It returns [true] if the
@@ -110,7 +132,7 @@ let handle_step_end (ctx : Context.t) ~(frame : frame) =
   match frame.file, frame.line with
   | Some file, Some line when Source_map.has_line_cobol ctx.map file line ->
       begin match ctx.step_action with
-        | Stop_after_statement (Some stepped) ->
+        | Stop_after_statement { statement = Some stepped; _ } ->
             begin match%lwt current_perform_frame ctx with
               | Some { stack; depth }
                 when stack = stepped.perform_frame.stack
@@ -133,7 +155,7 @@ let handle_step_end (ctx : Context.t) ~(frame : frame) =
               | _ -> Lwt.return false
             end
         | Stop_anywhere | Continue | Stop_at_next_statement
-        | Stop_after_statement None ->
+        | Stop_after_statement { statement = None; _ } ->
             Lwt.return false
       end
   | _ ->
