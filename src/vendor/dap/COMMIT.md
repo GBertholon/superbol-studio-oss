@@ -21,3 +21,12 @@ ChangeLog since then:
 * `debug_protocol`: optional fields only have a default for yojson 
   (`[@yojson.default None]`), so that `make` has type `?field:t -> ...` 
   instead of `?field:t option -> ...`
+
+* `debug_rpc`: read messages while requests are handled
+  * reverse request responses can be therefore be read without deadlock
+  * requests go to a stream and are handled one at a time (except for `cancel`
+    requests that are handled immediately) to preserve request order
+  * the output is only locked while one message is written, so that events
+    are sent while a request is handled, and not after its response
+  * `send_event` now wait until the event is actually sent
+  * `cancel` is ignored for requests already handled instead of failing

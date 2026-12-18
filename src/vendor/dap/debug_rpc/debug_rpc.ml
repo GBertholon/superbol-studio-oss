@@ -29,12 +29,14 @@ let next_seq rpc =
 
 let send_message rpc msg_json =
   let raw_msg = Yojson.Safe.to_string msg_json in
-  let%lwt () = Lwt_io.write rpc.out "Content-Length: " in
-  let%lwt () = Lwt_io.write rpc.out (string_of_int (String.length raw_msg)) in
-  let%lwt () = Lwt_io.write rpc.out "\r\n\r\n" in
-  let%lwt () = Lwt_io.write rpc.out raw_msg in
-  let%lwt () = Lwt_io.flush rpc.out in
-  Log.debug (fun m -> m "Message sent -- %s" raw_msg)
+  Lwt_mutex.with_lock rpc.out_mutex (fun () ->
+    let%lwt () = Lwt_io.write rpc.out "Content-Length: " in
+    let%lwt () = Lwt_io.write rpc.out (string_of_int (String.length raw_msg)) in
+    let%lwt () = Lwt_io.write rpc.out "\r\n\r\n" in
+    let%lwt () = Lwt_io.write rpc.out raw_msg in
+    let%lwt () = Lwt_io.flush rpc.out in
+    Log.debug (fun m -> m "Message sent -- %s" raw_msg)
+  )
 
 let wait_response rpc req_seq =
   let cleanup () =
@@ -60,20 +62,15 @@ let event : type e. t -> (module EVENT with type Payload.t = e) -> e React.E.t =
 
 let send_event : type e. t -> (module EVENT with type Payload.t = e) -> e -> unit Lwt.t =
   fun rpc (module The_event) body ->
-    Lwt.async (fun () ->
-      Lwt_mutex.with_lock rpc.out_mutex (fun () ->
-        send_message rpc Event.(
-          make
-            ~seq:(next_seq rpc)
-            ~type_:Event.Type.Event
-            ~event:(The_event.type_)
-            ~body:(The_event.Payload.to_yojson body)
-            ()
-          |> to_yojson
-        )
-      )
-    );
-    Lwt.return ()
+    send_message rpc Event.(
+      make
+        ~seq:(next_seq rpc)
+        ~type_:Event.Type.Event
+        ~event:(The_event.type_)
+        ~body:(The_event.Payload.to_yojson body)
+        ()
+      |> to_yojson
+    )
 
 let rec exec_command : type arg res. t -> (module COMMAND with type Arguments.t = arg and type Result.t = res) -> arg -> res Lwt.t =
   fun rpc (module The_command) arg ->
@@ -121,42 +118,40 @@ class c_progress rpc request_id title =
 let set_progressive_command_handler : type arg res. t -> (module COMMAND with type Arguments.t = arg and type Result.t = res) -> (arg -> progress -> res Lwt.t) -> unit =
   fun rpc (module The_command) f ->
     let handler rpc (req : Request.t) _raw_msg =
-      Lwt_mutex.with_lock rpc.out_mutex (fun () ->
-        try%lwt
-          let progress = new c_progress rpc (Some req.seq) The_command.type_ in
-          let%lwt res = f (The_command.Arguments.of_yojson req.arguments |> Result.get_ok) progress in
-          let res = Response.make
-            ~seq:(next_seq rpc)
-            ~type_:Response.Type.Response
-            ~request_seq:req.seq
-            ~success:true
-            ~command:The_command.type_
-            ~body:(The_command.Result.to_yojson res)
-            ()
-          in
-          send_message rpc (res |> Response.to_yojson)
-        with exn ->
-          let message = match exn with
-            | Error_with_message message -> Some message
-            | _ -> None
-          in
-          Log.warn (fun m -> m "Uncaught_exc %s %s" (Printexc.to_string exn) (Printexc.get_backtrace ()));%lwt
-          let res = Error_response.make
-            ~seq:(next_seq rpc)
-            ~type_:Response.Type.Response
-            ~request_seq:req.seq
-            ~success:false
-            ~command:The_command.type_
-            ~message:(
-              match exn with
-              | Lwt.Canceled -> Response.Message.Cancelled
-              | _ -> Response.Message.Custom (Printexc.to_string exn)
-            )
-            ~body:(Error_response.Body.make ?error:message ())
-            ()
-          in
-          send_message rpc (res |> Error_response.to_yojson)
-      )
+      try%lwt
+        let progress = new c_progress rpc (Some req.seq) The_command.type_ in
+        let%lwt res = f (The_command.Arguments.of_yojson req.arguments |> Result.get_ok) progress in
+        let res = Response.make
+          ~seq:(next_seq rpc)
+          ~type_:Response.Type.Response
+          ~request_seq:req.seq
+          ~success:true
+          ~command:The_command.type_
+          ~body:(The_command.Result.to_yojson res)
+          ()
+        in
+        send_message rpc (res |> Response.to_yojson)
+      with exn ->
+        let message = match exn with
+          | Error_with_message message -> Some message
+          | _ -> None
+        in
+        Log.warn (fun m -> m "Uncaught_exc %s %s" (Printexc.to_string exn) (Printexc.get_backtrace ()));%lwt
+        let res = Error_response.make
+          ~seq:(next_seq rpc)
+          ~type_:Response.Type.Response
+          ~request_seq:req.seq
+          ~success:false
+          ~command:The_command.type_
+          ~message:(
+            match exn with
+            | Lwt.Canceled -> Response.Message.Cancelled
+            | _ -> Response.Message.Custom (Printexc.to_string exn)
+          )
+          ~body:(Error_response.Body.make ?error:message ())
+          ()
+        in
+        send_message rpc (res |> Error_response.to_yojson)
     in
     Hashtbl.replace rpc.handlers The_command.type_ handler
 
@@ -170,8 +165,10 @@ let remove_command_handler rpc (module The_command : COMMAND) =
 let handle_cancel rpc (arg : Cancel_command.Arguments.t) =
   match arg.request_id with
   | Some req_seq -> (
-    let cancel_signal = Hashtbl.find rpc.cancel_signals req_seq in
-    Lwt.wakeup_later_exn cancel_signal Lwt.Canceled;
+    (* The request may be over already *)
+    Option.iter (fun cancel_signal ->
+      Lwt.wakeup_later_exn cancel_signal Lwt.Canceled
+    ) (Hashtbl.find_opt rpc.cancel_signals req_seq);
     Lwt.return ()
   )
   | _ -> Log.warn (fun m -> m "Unsupported cancel request")
@@ -211,7 +208,7 @@ let start rpc =
     send_event evt;
     Lwt.return ()
   in
-  let dispatch_request req raw_msg =
+  let handle_request req raw_msg =
     match Hashtbl.find_opt rpc.handlers req.Request.command with
     | Some handler -> (
       let (waiter, wakener) = Lwt.wait () in
@@ -220,14 +217,29 @@ let start rpc =
         Hashtbl.remove rpc.cancel_signals req.Request.seq;
         Lwt.return ()
       in
-      Lwt.finalize (fun () -> Lwt.pick [
-        handler rpc req raw_msg;
-        waiter;
-      ]) cleanup
+      try%lwt
+        Lwt.finalize (fun () -> Lwt.pick [
+          handler rpc req raw_msg;
+          waiter;
+        ]) cleanup
+      with exn ->
+        Log.warn (fun m -> m "Request %s failed: %s" req.Request.command (Printexc.to_string exn))
     )
     | None -> (
       Log.warn (fun m -> m "Can not find handler")
     )
+  in
+  (* Requests are handled one at a time, in order, while messages keep being
+     read *)
+  let requests, push_request = Lwt_stream.create () in
+  let dispatch_request req raw_msg =
+    if req.Request.command = Cancel_command.type_ then
+      (* At once, to reach the request being handled *)
+      handle_request req raw_msg
+    else begin
+      push_request (Some (req, raw_msg));
+      Lwt.return ()
+    end
   in
   let dispatch_response res _raw_msg =
     let () =
@@ -254,7 +266,17 @@ let start rpc =
       fun m -> m "Dispatch failed: %s\n%s" (Printexc.to_string err) (Printexc.get_backtrace ())
     )
   in
-  try%lwt (
-    let%lwt _ = Angstrom_lwt_unix.parse_many Parsers.message dispatch rpc.in_ in
-    Lwt.return_unit
-  ) with Lwt_io.Channel_closed _ -> Lwt.return ()
+  let read_messages () =
+    let%lwt () =
+      try%lwt (
+        let%lwt _ = Angstrom_lwt_unix.parse_many Parsers.message dispatch rpc.in_ in
+        Lwt.return_unit
+      ) with Lwt_io.Channel_closed _ -> Lwt.return ()
+    in
+    push_request None;
+    Lwt.return ()
+  in
+  let handle_requests () =
+    Lwt_stream.iter_s (fun (req, raw_msg) -> handle_request req raw_msg) requests
+  in
+  Lwt.join [read_messages (); handle_requests ()]
