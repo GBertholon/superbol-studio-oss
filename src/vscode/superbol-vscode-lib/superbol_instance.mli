@@ -20,6 +20,7 @@ val subscribe_disposable: t -> Vscode.Disposable.t -> unit
 
 val client: t -> client option
 val context: t -> Vscode.ExtensionContext.t
+val superbol_exe_prefix: t -> string
 
 (** See {!Superbol_languageclient.cli_invocation}. *)
 val cli_invocation: t -> Superbol_languageclient.cli_invocation

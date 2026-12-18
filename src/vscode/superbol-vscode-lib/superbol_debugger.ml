@@ -348,19 +348,70 @@ let dap_command ~superbol_exe_prefix extension =
   | `js, _ -> None
   | exception Not_found -> Some superbol_exe_prefix
 
-let register_adapter extension ~command =
-  let provider = GdbConfigurationProvider.create () in
+(* [find_data_name client ~document ~position ~token] returns the range of the
+   data name at [position] in [document], as found by the language server *)
+let find_data_name client ~document ~position ~token =
+  let open Promise.Syntax in
+  let data =
+    let open Jsonoo.Encode in
+    object_
+      [ "textDocument",
+        object_ [ "uri", string (Uri.toString (TextDocument.uri document) ()) ];
+        "position",
+        object_ [ "line", int (Position.line position);
+                  "character", int (Position.character position) ] ]
+  in
+  let decode_range json =
+    let open Jsonoo.Decode in
+    let position json =
+      Position.make ~line:(field "line" int json)
+        ~character:(field "character" int json)
+    in
+    Range.makePositions
+      ~start:(field "start" position json)
+      ~end_:(field "end" position json)
+  in
+  let+ reply =
+    Vscode_languageclient.LanguageClient.sendRequest client
+      ~meth:"superbol/findDataName" ~data ~token ()
+  in
+  Jsonoo.Decode.nullable decode_range reply
+
+(* Expression evaluated when hovering [position] in [document] while
+   debugging *)
+let provide_evaluatable_expression instance ~document ~position ~token =
+  (* TODO: we should return fully qualified data names for evaluation
+     and highlight the name with all its qualifiers when we will
+     fully support qualified names in the debug evaluation *)
+  match Superbol_instance.client instance with
+  | None ->
+      `Value None
+  | Some client ->
+      let expressions =
+        Promise.Option.map
+          (fun range -> EvaluatableExpression.create ~range ())
+          (find_data_name client ~document ~position ~token)
+      in
+      `Promise expressions
+
+let register_adapter instance extension ~command =
   ExtensionContext.subscribe extension
     ~disposable:(Debug.registerDebugConfigurationProvider
-                   ~debugType:"superbol-gdb" ~provider ());
-  let factory = GdbAdapterDescriptorFactory.create command in
-  (* TODO: the former TypeScript debugger extension also registered an
-     evaluatable expression provider for COBOL (evaluation of the hovered
-     data item while debugging). *)
+                   ~debugType:"superbol-gdb"
+                   ~provider:(GdbConfigurationProvider.create ()) ());
   ExtensionContext.subscribe extension
     ~disposable:(Debug.registerDebugAdapterDescriptorFactory
-                   ~debugType:"superbol-gdb" ~factory ())
+                   ~debugType:"superbol-gdb"
+                   ~factory:(GdbAdapterDescriptorFactory.create command) ());
+  ExtensionContext.subscribe extension
+    ~disposable:(Languages.registerEvaluatableExpressionProvider
+                   ~selector:(`String "cobol")
+                   ~provider:(EvaluatableExpressionProvider.create
+                                ~provideEvaluatableExpression:
+                                  (provide_evaluatable_expression instance)))
 
-let register ~superbol_exe_prefix extension =
-  Option.iter (fun command -> register_adapter extension ~command)
+let register instance =
+  let extension = Superbol_instance.context instance in
+  let superbol_exe_prefix = Superbol_instance.superbol_exe_prefix instance in
+  Option.iter (fun command -> register_adapter instance extension ~command)
     (dap_command ~superbol_exe_prefix extension)
