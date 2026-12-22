@@ -159,16 +159,17 @@ let debuggers =
                                                 "boolean",
                                                 "string"
                                         ],
-                                        "description": "Terminal to run the debuggee program in: none (false), the default one (true, or \"external\"), or a given one",
+                                        "description": "Terminal to run the debuggee program in: none (false), the default one (true) or a given one (specifying a custom terminal is only supported on Unix)",
                                         "default": false,
                                         "enum": [
                                                 true,
                                                 false,
+                                                "integrated",
+                                                "external",
                                                 "xterm",
                                                 "gnome-terminal",
-                                                "xfce4-terminal",
                                                 "konsole",
-                                                "external"
+                                                "xfce4-terminal"
                                         ]
                                 },
                                 "gdbPath": {

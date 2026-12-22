@@ -123,9 +123,11 @@ end
 (* Either a boolean, or the name of the terminal to run the program in. *)
 module Terminal_option = struct
   (* Terminal where the debugged program runs. *)
-  (* TODO: Add support for integrated terminal. *)
   type t =
     | No_terminal
+    (* The integrated terminal, or else the external one *)
+    | Default_terminal
+    | Integrated
     | External
     (* Only on Unix: *)
     | Xterm
@@ -135,7 +137,9 @@ module Terminal_option = struct
 
   let of_yojson = function
     | `Bool false -> Ok No_terminal
-    | `Bool true | `String "external" -> Ok External
+    | `Bool true -> Ok Default_terminal
+    | `String "integrated" -> Ok Integrated
+    | `String "external" -> Ok External
     | `String "xterm" -> Ok Xterm
     | `String "gnome-terminal" -> Ok Gnome_terminal
     | `String "xfce4-terminal" -> Ok Xfce4_terminal
@@ -144,7 +148,9 @@ module Terminal_option = struct
 
   let to_yojson = function
     | No_terminal -> `Bool false
-    | External -> `Bool true
+    | Default_terminal -> `Bool true
+    | Integrated -> `String "integrated"
+    | External -> `String "external"
     | Xterm -> `String "xterm"
     | Gnome_terminal -> `String "gnome-terminal"
     | Xfce4_terminal -> `String "xfce4-terminal"
@@ -170,7 +176,7 @@ module Launch_command = struct
 
       verbose : bool; [@default false]
       display_variable_attributes : bool;
-        [@key "displayVariableAttributes"] [@default false]
+      [@key "displayVariableAttributes"] [@default false]
       gdb_path : string; [@key "gdbPath"] [@default "gdb"]
 
       (* If useCobcrun is absent, guess its value:
@@ -202,7 +208,7 @@ module Attach_command = struct
 
       verbose : bool; [@default false]
       display_variable_attributes : bool;
-        [@key "displayVariableAttributes"] [@default false]
+      [@key "displayVariableAttributes"] [@default false]
       gdb_path : string; [@key "gdbPath"] [@default "gdb"]
 
       source_dirs : string list; [@key "sourceDirs"] [@default []]
