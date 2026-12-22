@@ -15,15 +15,32 @@
 (** State of a debugging session, i.e. of one client connection. *)
 
 open EzCompat
-
-module Types = Cobol_debugger.Types
+open Cobol_debugger.Types
 
 type int_or_string = Int of int | String of string
 type var_cat = Local | Global
 
+(* Terminal where the debugged program runs (see {!Terminal}) *)
+type terminal =
+  (* Terminal, external or integrated: its tty, and the [pid] of the holder
+     process that keeps it busy (see [Terminal.holder_command]) *)
+  | Tty of { name : string; pid : int }
+  (* New console, on Windows *)
+  | New_console
+  (* The program writes to named pipes that the server reads *)
+  | Output_pipes of {
+      stdout : Ez_pipe.t;
+      stderr : Ez_pipe.t;
+      (* Lines of the outputs of the program, closed when it closes both
+         pipes *)
+      stream : (Gdb_lwt.Types.output_kind * string) Lwt_stream.t;
+    }
+
 type t = {
   (* Connection with the client *)
   client : Debug_rpc.t;
+  (* Set by initialize: the client can be sent [runInTerminal] requests *)
+  mutable supports_run_in_terminal : bool;
   (* Set by launch or attach: debug messages are sent to the client *)
   mutable verbose : bool;
   (* Set by launch or attach *)
@@ -31,19 +48,20 @@ type t = {
   (* Set by launch: the program runs without debugging *)
   mutable no_debug : bool;
   (* Set by launch *)
-  mutable terminal : Terminal.t option;
+  mutable terminal : terminal option;
   (* Resolved once the outputs of the program, if they do not go to a
      terminal, are sent to the client *)
   mutable program_output_sent : unit Lwt.t;
   (* Set by launch or attach *)
   mutable display_variable_attributes : bool;
   variable_handles : (int_or_string * var_cat) Handles.t;
-  mutable global_variables : Types.Debugger_variable.t list Lwt.t IntMap.t;
+  mutable global_variables : Debugger_variable.t list Lwt.t IntMap.t;
 }
 
 let create client =
   {
     client;
+    supports_run_in_terminal = false;
     verbose = false;
     debug_ctx = None;
     no_debug = false;

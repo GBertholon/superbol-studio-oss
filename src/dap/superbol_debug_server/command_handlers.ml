@@ -124,7 +124,7 @@ let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
     | _ -> ()
   end;
   let program, program_args = program_to_run args in
-  let%lwt terminal = Terminal.setup args.terminal args.program in
+  let%lwt terminal = Terminal.setup session args.terminal args.program in
   session.terminal <- Some terminal;
   session.program_output_sent <-
     Lwt_stream.iter_s
@@ -513,11 +513,7 @@ let handle_configuration_done (session : Session.t)
     (_args : Configuration_done_command.Arguments.t) =
   Session.with_debug_ctx session (fun ctx ->
       if ctx.started then Lwt.return_unit
-      else
-        let%lwt () = Cobol_debugger.Execution.start ctx in
-        match session.terminal with
-        | Some terminal -> Terminal.clear terminal
-        | None -> Lwt.return_unit)
+      else Cobol_debugger.Execution.start ctx)
 
 let handle_set_variable (session : Session.t)
     (args : Set_variable_command.Arguments.t) =
@@ -628,4 +624,8 @@ let setup (session : Session.t) =
       ~supports_hit_conditional_breakpoints:true
       ~supports_set_variable:true
   in
-  set_handler (module Initialize_command) (fun _ _ -> Lwt.return capabilities)
+  set_handler (module Initialize_command)
+    (fun session (args : Initialize_command.Arguments.t) ->
+       session.supports_run_in_terminal <-
+         args.supports_run_in_terminal_request = Some true;
+       Lwt.return capabilities)

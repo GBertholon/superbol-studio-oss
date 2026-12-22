@@ -95,9 +95,6 @@ let exec_arguments gdb ?input_file ?output_file ?(output_append = false)
     (String.concat " " (List.map Filename.quote args))
     (String.concat " " redirections)
 
-let inferior_tty_set gdb tty =
-  send_unit_command gdb ~expect:Done "inferior-tty-set %s" (quote tty)
-
 let file_exec_and_symbols gdb file =
   send_unit_command gdb ~expect:Done "file-exec-and-symbols %s" (quote file)
 
@@ -121,8 +118,11 @@ let load_program gdb ?cwd ?(env = []) ~io ?(args = []) program =
   let%lwt () = file_exec_and_symbols gdb program in
   match io with
   | Tty tty ->
-      let%lwt () = exec_arguments gdb args in
-      inferior_tty_set gdb tty
+      (* Redirected rather than set with [inferior-tty-set], with which GDB
+         tries to make the tty the controlling terminal of the program: this
+         fails when the tty belongs to another session (e.g. the shell of a
+         terminal), and GDB then writes a warning to the tty *)
+      exec_arguments gdb args ~input_file:tty ~output_file:tty ~error_file:tty
   | New_console ->
       let%lwt () = exec_arguments gdb args in
       gdb_set gdb "new-console on"
