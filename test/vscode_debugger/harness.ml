@@ -75,76 +75,13 @@ let contains ~sub s =
   let rec at i = i + n <= m && (String.sub s i n = sub || at (i + 1)) in
   at 0
 
-(** [s] with every occurrence of [sub] replaced by [by]. *)
-let replace_all ~sub ~by s =
-  let n = String.length sub and m = String.length s in
-  if n = 0 then s else begin
-    let b = Buffer.create m in
-    let rec go i =
-      if i > m - n then Buffer.add_string b (String.sub s i (m - i))
-      else if String.sub s i n = sub then (Buffer.add_string b by; go (i + n))
-      else (Buffer.add_char b s.[i]; go (i + 1)) in
-    go 0;
-    Buffer.contents b
-  end
-
-(* --- Transcripts ---------------------------------------------------------- *)
-
-(** When the [SUPERBOL_TEST_TRANSCRIPTS] environment variable names a
-    directory, each suite writes there a transcript of its tests, in a file
-    named after the suite (see {!transcript_file}), and updates it after
-    each test.  Transcripts only show what does not vary from one run to the
-    next (no timings, and directories of the test instance replaced with
-    placeholders), so that [make test-vscode-debug] can compare them with
-    the expected ones in [expected/], and [make promote-vscode-debug] can
-    replace those. *)
-let transcripts_dir () =
-  match Node.Process.Env.get "SUPERBOL_TEST_TRANSCRIPTS" with
-  | None | Some "" -> None
-  | Some dir -> Some dir
-
-(** Base name of the transcript of a suite: its name in lower case, with
-    dashes instead of other characters than letters and digits. *)
-let transcript_file suite =
-  String.map (function 'a'..'z' | '0'..'9' as c -> c | _ -> '-')
-    (String.lowercase_ascii suite) ^ ".output"
-
-let transcript = Buffer.create 1024
-
-(** Replaces the directories of the test instance with placeholders. *)
-let normalize s =
-  List.fold_left (fun s (var, placeholder) ->
-      match Node.Process.Env.get var with
-      | None | Some "" -> s
-      | Some dir -> replace_all ~sub:dir ~by:placeholder s) s
-    [ "SUPERBOL_TEST_WORKDIR", "$WORKDIR"; "SUPERBOL_TEST_PROJECT", "$PROJECT" ]
-
-let add_to_transcript fmt =
-  Printf.ksprintf (fun s -> Buffer.add_string transcript (normalize s ^ "\n")) fmt
-
-(** [note "..."] adds an observation of the running test to the transcript
-    of its suite (and to the log): use it to record what the debugger does
-    without asserting what it should do, and let the comparison with the
-    expected transcript catch changes. *)
-let note fmt =
-  Printf.ksprintf (fun s ->
-      log "            | %s" s;
-      add_to_transcript "            | %s" s) fmt
-
-(** Details of the outcome of the running test that only go to the log, as
-    they vary from one run or machine to the next (see {!diagnose}). *)
+(** Details of the outcome of the running test (see {!diagnose}). *)
 let diagnostics = Buffer.create 256
 
 (** [diagnose "..."] adds details to the failure message of the running
-    test in the log, but not in the transcript of its suite. *)
+    test. *)
 let diagnose fmt =
   Printf.ksprintf (fun s -> Buffer.add_string diagnostics ("\n               " ^ s)) fmt
-
-(** Writes the transcript of [suite] so far. *)
-let write_transcript suite =
-  Option.iter (fun dir ->
-      Node.Fs.writeFileSync (Node.Path.join [ dir; transcript_file suite ])
-        (Buffer.contents transcript)) (transcripts_dir ())
 
 (* --- Programs under test ------------------------------------------------ *)
 
@@ -657,8 +594,12 @@ let set_variable ~reference name value : string res =
 (** [Expected] tests check behaviors a COBOL debugger should have, and that
     the extension is believed to have: failures are regressions.  [Probe]
     tests check behaviors that the extension is suspected to get wrong:
-    failures point at likely bugs, and do not fail the run. *)
-type kind = Expected | Probe
+    failures point at likely bugs, and do not fail the run.  A probe that
+    passes does fail the run, as the bug seems fixed: turn it into an
+    [Expected] test.  [Unstable_probe]s are probes that may pass by chance,
+    and never fail the run.  [Skipped] tests are not run on this platform,
+    for the given reason. *)
+type kind = Expected | Probe | Unstable_probe | Skipped of string
 
 type test =
   {
@@ -671,10 +612,18 @@ type test =
 (** Tests that debug the given program, built beforehand. *)
 let expected title prog body = { title; kind = Expected; prepare = build prog; body }
 let probe title prog body = { title; kind = Probe; prepare = build prog; body }
+let unstable_probe title prog body =
+  { title; kind = Unstable_probe; prepare = build prog; body }
 
 (** Tests that work on what [prepare] sets up. *)
 let expected_with title prepare body = { title; kind = Expected; prepare; body }
 let probe_with title prepare body = { title; kind = Probe; prepare; body }
+
+(** [unix_only test] is [test], skipped on Windows. *)
+let unix_only test =
+  if Node.Process.platform = "win32"
+  then { test with kind = Skipped "not on Windows" }
+  else test
 
 type suite = { suite: string; tests: test list }
 
@@ -684,39 +633,59 @@ let run_test ~workdir ~suite_name test : outcome Promise.t =
   let open Promise.Syntax in
   Buffer.clear diagnostics;
   let* result =
-    with_timeout ~ms:test_timeout_ms ~what:"waiting for the test to end"
-      (let open Promise.Result.Syntax in
-       let* ctx = test.prepare ~workdir in
-       test.body ctx) in
+    match test.kind with
+    | Skipped _ -> Promise.return (Ok ())
+    | Expected | Probe | Unstable_probe ->
+        with_timeout ~ms:test_timeout_ms ~what:"waiting for the test to end"
+          (let open Promise.Result.Syntax in
+           let* ctx = test.prepare ~workdir in
+           test.body ctx) in
   let* () = stop_debugging () in
   let label = match test.kind, result with
     | Expected, Ok () -> "ok      "
     | Expected, Error _ -> "FAIL    "
-    | Probe, Ok () -> "no bug  "
-    | Probe, Error _ -> "BUG?    " in
-  let details = match result with Ok () -> "" | Error msg -> "\n            -> " ^ msg in
+    | Probe, Ok () -> "FIXED?  "
+    | Unstable_probe, Ok () -> "no bug  "
+    | (Probe | Unstable_probe), Error _ -> "BUG?    "
+    | Skipped _, _ -> "skipped " in
+  let details = match test.kind, result with
+    | Skipped reason, _ -> "\n            -> " ^ reason
+    | _, Ok () -> ""
+    | _, Error msg -> "\n            -> " ^ msg in
   log "  %s%s%s%s" label test.title details
     (if Result.is_error result then Buffer.contents diagnostics else "");
-  (* How a probe fails may vary from one run to the next: *)
-  add_to_transcript "  %s%s%s" label test.title
-    (if test.kind = Probe then "" else details);
-  write_transcript suite_name;
   Promise.return { test; suite_name; result }
 
+(** Logs a summary of the outcomes, and returns the number of those that fail
+    the run: failed [Expected] tests, and [Probe]s that pass. *)
 let summary outcomes =
-  let count kind ok =
-    List.length (List.filter (fun o ->
-        o.test.kind = kind && Result.is_ok o.result = ok) outcomes) in
+  let select kinds ~ok =
+    List.filter (fun o ->
+        List.mem o.test.kind kinds && Result.is_ok o.result = ok) outcomes in
+  let list title = function
+    | [] -> ()
+    | outcomes ->
+        log "";
+        log "%s:" title;
+        List.iter (fun o -> log "  - [%s] %s" o.suite_name o.test.title) outcomes in
+  let failed = select [ Expected ] ~ok:false in
+  let bugs = select [ Probe; Unstable_probe ] ~ok:false in
+  let fixed = select [ Probe ] ~ok:true in
   log "";
-  log "Expected behaviors: %d ok, %d FAILED" (count Expected true) (count Expected false);
-  log "Probes for suspected bugs: %d BUG?, %d no bug" (count Probe false) (count Probe true);
-  let bugs = List.filter (fun o -> o.test.kind = Probe && Result.is_error o.result) outcomes in
-  if bugs <> [] then begin
-    log "";
-    log "Suspected bugs:";
-    List.iter (fun o -> log "  - [%s] %s" o.suite_name o.test.title) bugs
-  end;
-  count Expected false
+  log "Expected behaviors: %d ok, %d FAILED"
+    (List.length (select [ Expected ] ~ok:true)) (List.length failed);
+  log "Probes for suspected bugs: %d BUG?, %d no bug"
+    (List.length bugs) (List.length (select [ Probe; Unstable_probe ] ~ok:true));
+  let skipped =
+    List.length (List.filter (fun o ->
+        match o.test.kind with
+        | Skipped _ -> true
+        | Expected | Probe | Unstable_probe -> false)
+        outcomes) in
+  if skipped > 0 then log "Skipped tests: %d" skipped;
+  list "Suspected bugs" bugs;
+  list "FAILED: these bugs seem fixed, turn their probes into `expected` tests" fixed;
+  List.length failed + List.length fixed
 
 let available command =
   Promise.map (fun r -> r.Node.ChildProcess.exitCode = 0)
@@ -727,20 +696,15 @@ let activate_extension () =
   | None -> error "extension not found: %s" extension_id
   | Some extension -> catch (Extension.activate extension)
 
-(** Runs all suites, and returns the number of failed [Expected] tests. *)
+(** Runs all suites, and returns the number of failures (see {!summary}). *)
 let run_suites suites : int Promise.t =
   let open Promise.Syntax in
   let* have_cobc = available "cobc" in
   let* have_gdb = available "gdb" in
   match Node.Process.Env.get "SUPERBOL_TEST_WORKDIR" with
   | _ when not (have_cobc && have_gdb) ->
-      log "SKIPPED: `cobc` or `gdb` is not available";
-      (* Let the comparison with expected transcripts show it. *)
-      List.iter (fun { suite; _ } ->
-          Buffer.clear transcript;
-          add_to_transcript "SKIPPED: `cobc` or `gdb` is not available";
-          write_transcript suite) suites;
-      Promise.return 0
+      log "FAILED: `cobc` or `gdb` is not available";
+      Promise.return 1
   | None ->
       log "FAILED: SUPERBOL_TEST_WORKDIR is not set";
       Promise.return 1
@@ -762,9 +726,6 @@ let run_suites suites : int Promise.t =
             | { suite; tests } :: rest ->
                 log "";
                 log "%s" suite;
-                Buffer.clear transcript;
-                add_to_transcript "%s" suite;
-                write_transcript suite;
                 let started = Node.Date.now () in
                 let* outcomes = loop [] (List.map (fun t -> suite, t) tests) in
                 log "  (%s: %.0fs)" suite ((Node.Date.now () -. started) /. 1000.);

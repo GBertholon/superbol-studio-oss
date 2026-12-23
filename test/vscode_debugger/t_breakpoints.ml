@@ -70,6 +70,15 @@ let suite = { suite = "Breakpoints"; tests = [
         let* () = iterations 4 in
         to_end "continue");
 
+    (* As GDB does for the header of a C for loop *)
+    expected "a breakpoint on a PERFORM VARYING header stops once, before the loop"
+      bps (fun ctx ->
+          let* s = start ctx src ~bps:[bp src 9] in
+          let* () = expect_line ~what:"stop" 9 s in
+          let* i = loop_index s in
+          let* () = expect_int ~what:"I at the stop" 0 i in
+          to_end "continue");
+
     expected "breakpoint on STOP RUN" bps (fun ctx ->
         let* s = start ctx src ~bps:[bp src 14] in
         expect_line ~what:"stop" 14 s);
@@ -105,7 +114,7 @@ let suite = { suite = "Breakpoints"; tests = [
          let* () = expect_int ~what:"I at the first stop" 3 i in
          to_end "continue");
 
-    probe "hit-count breakpoint stops on the given hit" bps (fun ctx ->
+    expected "hit-count breakpoint stops on the given hit" bps (fun ctx ->
         let* s = start ctx src ~bps:[bp src 10 ~hit:"3"] in
         let* () = expect_line ~what:"stop" 10 s in
         let* i = loop_index s in
@@ -115,11 +124,11 @@ let suite = { suite = "Breakpoints"; tests = [
         let* s = start ctx src ~bps:[bp src 12] in
         expect_line ~what:"stop" 13 s);
 
-    probe "breakpoint on a paragraph header stops at the paragraph" bps (fun ctx ->
+    expected "breakpoint on a paragraph header stops at the paragraph" bps (fun ctx ->
         let* s = start ctx src ~bps:[bp src 15] in
         check (List.mem (line_of s) [15; 16]) "expected line 15 or 16, got %d" (line_of s));
 
-    probe "function breakpoint on the program name stops in the program" bps (fun ctx ->
+    expected "function breakpoint on the program name stops in the program" bps (fun ctx ->
         let* s = start ctx src ~bps:[Function "bps"] in
         check (file_of s = Some src && line_of s > 0)
           "stopped outside of %s (line %d)" src (line_of s));

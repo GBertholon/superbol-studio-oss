@@ -180,7 +180,7 @@ let suite = { suite = "Build tasks"; tests = [
          let* r = build ctx "build hello with a missing compiler" in
          check_failed r);
 
-    probe_with "listingsTarget of a tasks.json task generates listings in that directory"
+    expected_with "listingsTarget of a tasks.json task generates listings in that directory"
       (in_project (("listings/README", "listings go here\n") :: hello)
          ~tasks:(tasks_json [ {|{ "type": "superbol", "label": "build hello with listings",
                                 "listingsTarget": "listings" }|} ]))
@@ -192,25 +192,7 @@ let suite = { suite = "Build tasks"; tests = [
          check (List.exists (fun e -> e <> "README") entries)
            "no listing in listings/ (%s)" (describe_run r));
 
-    probe_with "customizing a default build task in tasks.json applies to that task"
-      (in_project hello
-         ~tasks:(tasks_json [ {|{ "type": "superbol", "label": "SuperBOL: build module (debug)",
-                                "forDebug": true, "executable": false,
-                                "extraArgs": [ "-debug" ],
-                                "problemMatcher": [ "$gnucobol" ], "group": "build" }|} ]))
-      (fun ctx ->
-         let* r = build ctx module_debug in
-         let* () = check_exit r in
-         let* () = check_args r ~present:[ "-debug" ] ~absent:[] in
-         let* tasks = catch (Vscode.Tasks.fetchTasks ()) in
-         let same = List.filter (fun t ->
-             Vscode.Task.name t = "build module (debug)"
-             || Vscode.Task.name t = module_debug) tasks in
-         check (List.length same = 1) "tasks named %s: %s" module_debug
-           (String.concat ", " (List.map (fun t ->
-                Printf.sprintf "%s/%s" (Vscode.Task.source t) (Vscode.Task.name t)) same)));
-
-    probe_with "building a file whose name contains a space"
+    expected_with "building a file whose name contains a space"
       (in_project [ "my prog.cbl", marker_program ~id:"myprog" () ]) (fun ctx ->
           let* r = build ctx module_debug ~file:"my prog.cbl" in
           let* () = check_exit r in

@@ -573,8 +573,9 @@ module Stack = struct
   type t = {
     level : int;
     function_ : string;
-    file : string;
-    line : int;
+    (* COBOL file and line, or C ones if not in a COBOL program; [None] if
+       GDB does not know them (e.g. a library without debug information) *)
+    location : (string * int) option;
   }
 end
 

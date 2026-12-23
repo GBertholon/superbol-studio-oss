@@ -17,15 +17,15 @@
 
     This module is loaded by VS Code's extension test host (see [run.js]),
     which calls the exported [run] function.  The tests need [cobc] and [gdb]
-    in the [PATH], and are skipped otherwise.  They build programs in the
+    in the [PATH], and fail otherwise.  They build programs in the
     directory given by the [SUPERBOL_TEST_WORKDIR] environment variable, and
     use the workspace folder given by [SUPERBOL_TEST_PROJECT] to test build
     tasks and debug configurations.  When [SUPERBOL_TEST_SHARD] is set, only
     a shard of the suites runs (see {!shard}).
 
     Tests are either [Expected] behaviors, whose failures fail the run, or
-    [Probe]s for suspected bugs, whose failures are only reported (see
-    {!Harness.kind}). *)
+    [Probe]s for suspected bugs, whose failures are only reported, but
+    which fail the run when they pass (see {!Harness.kind}). *)
 
 (** All suites, in the order they run, with their weights: roughly how many
     seconds they take (as reported at the end of each suite), used to
@@ -98,7 +98,7 @@ let run () =
   | Ok suites ->
       Promise.then_ (Harness.run_suites suites) ~fulfilled:(fun failures ->
           if failures > 0
-          then Promise.reject (Js_of_ocaml.Js.string "some expected behaviors failed")
+          then Promise.reject (Js_of_ocaml.Js.string "some tests failed")
           else Promise.return ())
 
 let () =

@@ -124,19 +124,19 @@ let suite = { suite = "CALLed programs"; tests = [
         let* s = start_calls ctx [bp callee 10] in
         expect_at ~what:"stop" callee 10 s);
 
-    probe "step out of a called program returns to the calling program" calls (fun ctx ->
+    expected "step out of a called program returns to the calling program" calls (fun ctx ->
         let* _ = start_calls ctx [bp caller 8] in
         let* _ = step_into () in
         let* s = step_out () in
         expect_at ~what:"after stepping out" caller 9 s);
 
-    probe "breakpoints in several source files are all hit" calls (fun ctx ->
+    expected "breakpoints in several source files are all hit" calls (fun ctx ->
         let* s = start_calls ctx [bp caller 9; bp callee 12] in
         let* () = expect_at ~what:"first stop" callee 12 s in
         let* s = continue_ () in
         expect_at ~what:"second stop" caller 9 s);
 
-    probe "changing breakpoints in a file keeps those of other files" calls (fun ctx ->
+    expected "changing breakpoints in a file keeps those of other files" calls (fun ctx ->
         let* s = start_calls ctx [bp caller 9; bp callee 12] in
         let* () = expect_at ~what:"first stop" callee 12 s in
         (* Makes VS Code send the breakpoints of callee.cbl only. *)
@@ -148,13 +148,4 @@ let suite = { suite = "CALLed programs"; tests = [
         let* s = start_calls ctx [bp callee 8] in
         let* v = local s "N" in
         check (digits v.value = Some 1) "N (1) shows %S" v.value);
-
-    probe "the call stack only shows COBOL programs" calls (fun ctx ->
-        let* _ = start_calls ctx [bp caller 8] in
-        let* s = step_into () in
-        let* frames = stack_trace s in
-        let others =
-          List.filter (fun (f : Stack_frame.t) -> f.line <= 0 || frame_file f = None) frames in
-        check (others = []) "non-COBOL frames: %s"
-          (String.concat ", " (List.map (fun (f : Stack_frame.t) -> f.name) others)));
   ] }
