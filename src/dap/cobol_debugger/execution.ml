@@ -167,7 +167,7 @@ let handle_step_end (ctx : Context.t) ~(frame : frame) =
 (* Runs the launched program, or resumes the attached one *)
 let start (ctx : Context.t) =
   ctx.started <- true;
-  match ctx.debuggee_kind with
+  match ctx.start_mode with
   | Launched ->
       ctx.step_action <- Continue;
       Gdb_lwt.Commands.exec_run ctx.gdb

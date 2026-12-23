@@ -118,6 +118,26 @@ module Env = struct
     `Assoc (List.map (fun (name, value) -> name, `String value) env)
 
   let pp ppf env = Yojson.Safe.pretty_print ppf (to_yojson env)
+
+  (* [full env] is the environment of the server, with the variables of
+     [env] replaced or added, for [Lwt_process] (which replaces the whole
+     environment) *)
+  let full env =
+    let add_binding map binding =
+      let name, value = EzString.cut_at binding '=' in
+      EzCompat.StringMap.add name value map
+    in
+    let inherited =
+      Array.fold_left add_binding EzCompat.StringMap.empty (Unix.environment ())
+    in
+    let merged =
+      EzCompat.StringMap.union
+        (fun _name _inherited value -> Some value)
+        inherited (EzCompat.StringMap.of_list env)
+    in
+    Array.of_seq
+      (Seq.map (fun (name, value) -> name ^ "=" ^ value)
+         (EzCompat.StringMap.to_seq merged))
 end
 
 (* Either a boolean, or the name of the terminal to run the program in. *)

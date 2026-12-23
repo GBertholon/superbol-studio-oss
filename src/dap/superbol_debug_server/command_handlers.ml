@@ -18,11 +18,12 @@ open Cobol_debugger.Types
 open Debug_protocol
 open Custom_protocol
 
-(* [spawn_gdb session ...] starts GDB to debug a program made of the COBOL
-   sources [cobol_modules]. Relative paths are relative to the working
-   directory of the server. *)
-let spawn_gdb (session : Session.t) ~debuggee_kind ~gdb_path ~cobol_modules
-    ~source_dirs =
+(* [spawn_gdb ... session] starts GDB to debug a program made of the COBOL
+   sources [cobol_modules], whose standard streams go to [debuggee_io] when
+   launched. Relative paths are relative to the working directory of the
+   server. *)
+let spawn_gdb ?debuggee_io ~start_mode ~gdb_path ~cobol_modules ~source_dirs
+    (session : Session.t) =
   let map =
     try Cobol_debugger.Source_map.create (Sys.getcwd ()) cobol_modules source_dirs
     with e ->
@@ -49,28 +50,99 @@ let spawn_gdb (session : Session.t) ~debuggee_kind ~gdb_path ~cobol_modules
            or another MinGW GDB (for instance, from MSYS2)" gdb_path
   in
   let ctx =
-    Cobol_debugger.Context.create ~gdb ~debuggee_kind ~map
+    Cobol_debugger.Context.create ~gdb ~start_mode ~map
       ~logger:(Log.cobol_logger session)
   in
-  session.debug_ctx <- Some ctx;
-  Event_handlers.setup session ctx;
+  let program_output_sent =
+    match debuggee_io with
+    | Some debuggee_io ->
+        Lwt_stream.iter_s
+          (fun (kind, line) ->
+             Event_handlers.on_output_event session kind line)
+          (Terminal.program_output debuggee_io)
+    | None -> Lwt.return_unit
+  in
+  let debug_session : Session.debug_session =
+    {
+      ctx;
+      debuggee_io;
+      program_output_sent;
+      variable_handles = Handles.create Handles.var_handles_start;
+      global_variables = IntMap.empty;
+    }
+  in
+  session.state <- Debugging debug_session;
+  Event_handlers.setup session debug_session;
   let%lwt () = Gdb_lwt.Commands.set_source_directories gdb map.source_dirs in
   Lwt.return ctx
+
+(* [spawn_no_debug session ~title ~cwd ~env terminal command] runs
+   [command] without GDB, from [cwd] with the variables of [env]: in the
+   [terminal] named [title], or with its outputs sent to the client. Without
+   terminal, the session ends with the program (and [Unix_error] is raised if
+   it cannot start); in a terminal, where the server cannot stop it, the
+   session ends at once *)
+let spawn_no_debug (session : Session.t) ~title ~cwd ~env
+    (terminal : Terminal_option.t) command =
+  match terminal with
+  | No_terminal ->
+      let process =
+        Lwt_process.open_process_full ~cwd ~env:(Env.full env)
+          ("", Array.of_list command)
+      in
+      session.state <- Running_without_debug process;
+      let send_lines kind channel =
+        Lwt_stream.iter_s (Event_handlers.on_output_event session kind)
+          (Lwt_io.read_lines channel)
+      in
+      Lwt.async (fun () ->
+          let%lwt () = Lwt_io.close process#stdin in
+          let%lwt () =
+            Lwt.join
+              [ send_lines Program_stdout process#stdout;
+                send_lines Program_stderr process#stderr ]
+          in
+          let%lwt () =
+            match%lwt process#status with
+            | WEXITED code ->
+                let%lwt () =
+                  Event_handlers.on_output_event session Log
+                    (Printf.sprintf "Program exited with code %d" code)
+                in
+                Debug_rpc.send_event session.client (module Exited_event)
+                  (Exited_event.Payload.make ~exit_code:code)
+            | WSIGNALED signal | WSTOPPED signal ->
+                Event_handlers.on_output_event session Log
+                  (Printf.sprintf "Program killed by signal %d" signal)
+          in
+          Debug_rpc.send_event session.client (module Terminated_event)
+            (Terminated_event.Payload.make ()))
+  | kind ->
+      (* Its failures are only warned about *)
+      ignore
+        (Terminal.exec_in_terminal session ~title ~cwd ~env ~hold:true kind
+           command);
+      Lwt.async (fun () ->
+          (* After the response to launch *)
+          let%lwt () = Lwt.pause () in
+          Debug_rpc.send_event session.client (module Terminated_event)
+            (Terminated_event.Payload.make ()))
 
 (* [program_to_run args] is the executable to run with its arguments:
    [args.program], or [cobcrun] with the module of the same name. Unless
    [args.use_cobcrun] tells, [cobcrun] is used if there is a module but no
    executable. *)
 let program_to_run (args : Launch_command.Arguments.t) =
-  let executable =
-    (* GDB looks for a name without directory in the PATH *)
-    if Filename.is_implicit args.program
-    then Filename.concat Filename.current_dir_name args.program
+  let program =
+    (* Absolute, since the program may run from another directory ([cwd]):
+       GDB looks for a name without directory in the PATH *)
+    if Filename.is_relative args.program
+    then Filename.concat (Sys.getcwd ()) args.program
     else args.program
   in
   let executable =
-    if Sys.win32 && not (Filename.check_suffix executable ".exe")
-    then executable ^ ".exe" else executable
+    if Sys.win32 && not (Filename.check_suffix program ".exe")
+    then program ^ ".exe" else program
   in
   let module_extensions =
     (* the extensions of GnuCOBOL modules (COB_MODULE_EXT) *)
@@ -98,17 +170,10 @@ let program_to_run (args : Launch_command.Arguments.t) =
           args.program
   in
   if use_cobcrun then
-    (* cobcrun looks for its module from the working directory of the
-       program, not from the one of GDB *)
-    let module_file =
-      if Filename.is_relative args.program
-      then Filename.concat (Sys.getcwd ()) args.program
-      else args.program
-    in
     match args.entry_point with
     | Some entry_point ->
-        (args.cobcrun_path, "-M" :: module_file :: entry_point :: args.args)
-    | None -> (args.cobcrun_path, module_file :: args.args)
+        (args.cobcrun_path, "-M" :: program :: entry_point :: args.args)
+    | None -> (args.cobcrun_path, program :: args.args)
   else (executable, args.args)
 
 let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
@@ -116,7 +181,6 @@ let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
   session.display_variable_attributes <- args.display_variable_attributes;
   Log.debug session (fun k ->
       k "Launch arguments: %a" Launch_command.Arguments.pp args);
-  session.no_debug <- args.no_debug;
   begin match args.cwd with
     | Some cwd when not (Sys.file_exists cwd) ->
         raise_error ~kind:Invalid_working_dir
@@ -124,24 +188,35 @@ let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
     | _ -> ()
   end;
   let program, program_args = program_to_run args in
-  let%lwt terminal = Terminal.setup session args.terminal args.program in
-  session.terminal <- Some terminal;
-  session.program_output_sent <-
-    Lwt_stream.iter_s
-      (fun (kind, line) -> Event_handlers.on_output_event session kind line)
-      (Terminal.program_output terminal);
-  let%lwt ctx =
-    spawn_gdb session ~debuggee_kind:Launched ~gdb_path:args.gdb_path
-      ~cobol_modules:(args.program :: args.cobol_modules)
-      ~source_dirs:args.source_dirs
+  let title =
+    (* The end of the name of the program, which tells it apart *)
+    let length = String.length args.program in
+    if length > 50 then
+      "SuperBOL Debug - ..." ^ String.sub args.program (length - 50) 50
+    else "SuperBOL Debug - " ^ args.program
   in
-  let%lwt () =
-    Gdb_lwt.Commands.load_program ctx.gdb ?cwd:args.cwd ~env:args.env
-      ~io:(Terminal.inferior_io terminal) ~args:program_args program
-  in
-  (* The program is started once the client is done configuring the session
-     (see [handle_configuration_done]), so that its breakpoints are set. *)
-  Debug_rpc.send_event session.client (module Initialized_event) ()
+  if args.no_debug then begin
+    spawn_no_debug session ~title
+      ~cwd:(Option.value args.cwd ~default:(Sys.getcwd ()))
+      ~env:args.env args.terminal (program :: program_args);
+    Lwt.return_unit
+  end else
+    let%lwt debuggee_io =
+      Terminal.setup_debuggee_io session ~title args.terminal
+    in
+    let%lwt ctx =
+      spawn_gdb session ~debuggee_io ~start_mode:Launched
+        ~gdb_path:args.gdb_path
+        ~cobol_modules:(args.program :: args.cobol_modules)
+        ~source_dirs:args.source_dirs
+    in
+    let%lwt () =
+      Gdb_lwt.Commands.load_program ctx.gdb ?cwd:args.cwd ~env:args.env
+        ~io:(Terminal.to_gdb_io debuggee_io) ~args:program_args program
+    in
+    (* The program is started once the client is done configuring the session
+       (see [handle_configuration_done]), so that its breakpoints are set. *)
+    Debug_rpc.send_event session.client (module Initialized_event) ()
 
 let handle_attach (session : Session.t) (args : Attach_command.Arguments.t) =
   session.verbose <- args.verbose;
@@ -150,7 +225,7 @@ let handle_attach (session : Session.t) (args : Attach_command.Arguments.t) =
       k "Attach arguments: %a" Attach_command.Arguments.pp args);
   (* GDB finds the executable from the process *)
   let%lwt ctx =
-    spawn_gdb session ~debuggee_kind:Attached ~gdb_path:args.gdb_path
+    spawn_gdb session ~start_mode:Attached ~gdb_path:args.gdb_path
       ~cobol_modules:args.cobol_modules ~source_dirs:args.source_dirs
   in
   let%lwt () = match args.pid, args.gdb_server_address with
@@ -165,11 +240,15 @@ let handle_attach (session : Session.t) (args : Attach_command.Arguments.t) =
 
 let handle_disconnect (session : Session.t)
     (_args : Disconnect_command.Arguments.t) =
-  match session.debug_ctx with
-  | None -> Lwt.return_unit
-  | Some ctx ->
+  match session.state with
+  | Not_attached -> Lwt.return_unit
+  | Running_without_debug process ->
+      (* Does nothing if the program has exited *)
+      process#terminate;
+      Lwt.return_unit
+  | Debugging { ctx; _ } ->
       let%lwt () =
-        match ctx.debuggee_kind with
+        match ctx.start_mode with
         | Attached -> (
             try%lwt Gdb_lwt.Commands.target_detach ctx.gdb with
             | Gdb_lwt.Commands.Error msg ->
@@ -239,10 +318,7 @@ let handle_set_function_breakpoints (session : Session.t)
 
 let handle_threads (session : Session.t)
     (_args : Threads_command.Arguments.t) =
-  let%lwt threads =
-    if session.no_debug then Lwt.return []
-    else Session.with_gdb session Gdb_lwt.Commands.thread_info
-  in
+  let%lwt threads = Session.with_gdb session Gdb_lwt.Commands.thread_info in
   let threads =
     List.map
       (fun (t : thread) ->
@@ -287,69 +363,76 @@ let handle_stack_trace (session : Session.t)
   Lwt.return @@ Stack_trace_command.Result.make ~stack_frames ()
 
 let handle_scopes session (args : Scopes_command.Arguments.t) =
-  let scopes =
-    [
-      Scope.make ~name:"Local"
-        ~variables_reference:(Handles.stack_handles_start + args.frame_id)
-        ~expensive:false ();
-    ]
-  in
-  let%lwt fsl =
-    try%lwt Session.with_debug_ctx session Cobol_debugger.Variables.global_storage_symbols
-    with _exn -> Lwt.return []
-  in
-  let scopes, gv =
-    List.fold_left
-      (fun (scopes, gv) (fs : file_symbols) ->
-         if fs.symbols <> [] then
-           let base = Cobol_debugger.Util.strip_path_extension fs.filename in
-           let scope_id = List.length scopes in
-           let scopes_variables =
-             (* NOTE: eval_global_symbol might return rejected promises *)
-             Localized_symbol.of_file_symbols fs
-             |> List.map (fun s ->
-                 Session.with_debug_ctx session (fun ctx ->
-                     Cobol_debugger.Variables.eval_global_symbol ctx s))
-           in
-           let gv = IntMap.add scope_id (Lwt.all scopes_variables) gv in
-           let scope =
-             Scope.make ~name:("Globals " ^ base)
-               ~variables_reference:scope_id ~expensive:false ()
-           in
-           (scope :: scopes, gv)
-         else (scopes, gv))
-      (scopes, IntMap.empty)
-      fsl
-  in
-  session.global_variables <- gv;
-  let scopes = List.rev scopes in
-  Lwt.return @@ Scopes_command.Result.make ~scopes ()
+  Session.with_debug_session session (fun debug_session ->
+      let scopes =
+        [
+          Scope.make ~name:"Local"
+            ~variables_reference:(Handles.stack_handles_start + args.frame_id)
+            ~expensive:false ();
+        ]
+      in
+      let%lwt fsl =
+        try%lwt
+          Cobol_debugger.Variables.global_storage_symbols debug_session.ctx
+        with _exn -> Lwt.return []
+      in
+      let scopes, gv =
+        List.fold_left
+          (fun (scopes, gv) (fs : file_symbols) ->
+             if fs.symbols <> [] then
+               let base =
+                 Cobol_debugger.Util.strip_path_extension fs.filename
+               in
+               let scope_id = List.length scopes in
+               let scopes_variables =
+                 (* NOTE: eval_global_symbol might return rejected promises *)
+                 Localized_symbol.of_file_symbols fs
+                 |> List.map
+                   (Cobol_debugger.Variables.eval_global_symbol
+                      debug_session.ctx)
+               in
+               let gv = IntMap.add scope_id (Lwt.all scopes_variables) gv in
+               let scope =
+                 Scope.make ~name:("Globals " ^ base)
+                   ~variables_reference:scope_id ~expensive:false ()
+               in
+               (scope :: scopes, gv)
+             else (scopes, gv))
+          (scopes, IntMap.empty)
+          fsl
+      in
+      debug_session.global_variables <- gv;
+      let scopes = List.rev scopes in
+      Lwt.return @@ Scopes_command.Result.make ~scopes ())
 
 (* Retrieve a scope/frame id or variable by its VSCode reference.
    This can retrive either:
    - a scope id (global variables)
    - a frame id (local variables)
    - a variable name *)
-let lookup_variable session ref_ =
+let lookup_variable (debug_session : Session.debug_session) ref_ =
   if ref_ < Handles.var_handles_start then (* < 132072 *)
     if ref_ < Handles.stack_handles_start then (* < 1000 *)
       (Session.Int ref_, Session.Global (* Id: 1 - 999 *))
     else (Int (ref_ - Handles.stack_handles_start), Local (* Id: 1000 - 132071 *))
-  else Handles.get ref_ session.Session.variable_handles (* Id: 132072 - * *)
+  else Handles.get ref_ debug_session.variable_handles (* Id: 132072 - * *)
 
-let make_var_ref session (dv : Debugger_variable.t) cat =
+let make_var_ref (session : Session.t) (debug_session : Session.debug_session)
+    (dv : Debugger_variable.t) cat =
   (* NOTE: for locals, dv.c_name is b_n,
      for globals it is '/path/to/prog.c.h'::b_n *)
-  if session.Session.display_variable_attributes || not (StringMap.is_empty dv.children) then
-    Handles.set session.variable_handles (String dv.c_name, cat)
+  if session.display_variable_attributes
+  || not (StringMap.is_empty dv.children) then
+    Handles.set debug_session.variable_handles (String dv.c_name, cat)
   else 0
 
 let make_var (dv : Debugger_variable.t) value var_ref =
   Variable.make ~name:dv.cob_name ~evaluate_name:dv.cob_name
     ~type_:dv.displayable_type ~value ~variables_reference:var_ref ()
 
-let to_debug_protocol_variable session (dv : Debugger_variable.t) cat =
-  let reference = make_var_ref session dv cat in
+let to_debug_protocol_variable session debug_session
+    (dv : Debugger_variable.t) cat =
+  let reference = make_var_ref session debug_session dv cat in
   let value =
     if session.display_variable_attributes then dv.value ^ " " ^ dv.displayable_type
     else dv.value
@@ -377,40 +460,43 @@ let to_debug_protocol_variable_with_details session (dv : Debugger_variable.t) =
   v :: vars
 
 (* Retrieve the global variables for a given scope *)
-let global_storage_variable_request session scope_id =
+let global_storage_variable_request session
+    (debug_session : Session.debug_session) scope_id =
   (* NOTE: should always be found, if handle_scopes is correct *)
   let%lwt scope_variables =
-    IntMap.find scope_id session.Session.global_variables
+    IntMap.find scope_id debug_session.global_variables
   in
   let variables =
     List.map
-      (fun dv -> to_debug_protocol_variable session dv Global)
+      (fun dv -> to_debug_protocol_variable session debug_session dv Global)
       scope_variables
   in
   Lwt.return @@ Variables_command.Result.make ~variables ()
 
 (* Retrieve the local/stack variables for a given frame *)
-let local_storage_variable_request session frame_id =
+let local_storage_variable_request session
+    (debug_session : Session.debug_session) frame_id =
   let thread_id, frame_level = decode_frame_id frame_id in
   let%lwt local_variables =
     try%lwt
-      Session.with_debug_ctx session (fun ctx ->
-          Cobol_debugger.Variables.local_storage ctx ~thread:thread_id ~frame:frame_level)
+      Cobol_debugger.Variables.local_storage debug_session.ctx
+        ~thread:thread_id ~frame:frame_level
     with _exn -> Lwt.return []
   in
   let variables =
     List.map
-      (fun dv -> to_debug_protocol_variable session dv Local)
+      (fun dv -> to_debug_protocol_variable session debug_session dv Local)
       local_variables
   in
   Lwt.return @@ Variables_command.Result.make ~variables ()
 
-let child_variable_request (session : Session.t) var_name cat =
+let child_variable_request (session : Session.t)
+    (debug_session : Session.debug_session) var_name cat =
   let eval_func c_name =
-    Session.with_debug_ctx session (fun ctx ->
-        match cat with
-        | Session.Local -> Cobol_debugger.Variables.eval_local_c ctx c_name
-        | Global -> Cobol_debugger.Variables.eval_global_c ctx c_name)
+    match cat with
+    | Session.Local ->
+        Cobol_debugger.Variables.eval_local_c debug_session.ctx c_name
+    | Global -> Cobol_debugger.Variables.eval_global_c debug_session.ctx c_name
   in
   let%lwt variables =
     match%lwt eval_func var_name with
@@ -424,7 +510,7 @@ let child_variable_request (session : Session.t) var_name cat =
         let%lwt (l : Variable.t list) =
           StringMap.to_seq dv.children |> Lwt_seq.of_seq
           |> Lwt_seq.map_s (fun (_n, (child : Debugger_variable.t)) ->
-              let reference = make_var_ref session child cat in
+              let reference = make_var_ref session debug_session child cat in
               let%lwt value =
                 if session.display_variable_attributes then Lwt.return child.displayable_type
                 else
@@ -442,10 +528,14 @@ let child_variable_request (session : Session.t) var_name cat =
   Lwt.return @@ Variables_command.Result.make ~variables ()
 
 let handle_variables session (args : Variables_command.Arguments.t) =
-  match lookup_variable session args.variables_reference with
-  | Int scope_id, Global -> global_storage_variable_request session scope_id
-  | Int frame_id, Local -> local_storage_variable_request session frame_id
-  | String var_name, cat -> child_variable_request session var_name cat
+  Session.with_debug_session session (fun debug_session ->
+      match lookup_variable debug_session args.variables_reference with
+      | Int scope_id, Global ->
+          global_storage_variable_request session debug_session scope_id
+      | Int frame_id, Local ->
+          local_storage_variable_request session debug_session frame_id
+      | String var_name, cat ->
+          child_variable_request session debug_session var_name cat)
 
 let handle_pause session (_args : Pause_command.Arguments.t) =
   Session.with_gdb session Gdb_lwt.Commands.exec_interrupt
@@ -521,8 +611,9 @@ let handle_set_variable (session : Session.t)
     raise_error ~kind:Variable_not_settable "%s cannot be changed" args.name
   else
     let%lwt invalidated_areas =
-      Session.with_debug_ctx session (fun ctx ->
-          match lookup_variable session args.variables_reference with
+      Session.with_debug_session session (fun debug_session ->
+          let ctx = debug_session.ctx in
+          match lookup_variable debug_session args.variables_reference with
           | Int _, Local ->
               (* top / raw storage *)
               (* NOTE: only happens when session.display_variable_attributes is false *)
@@ -538,7 +629,7 @@ let handle_set_variable (session : Session.t)
           | Int scope_id, Global -> (
               (* NOTE: only happens when session.display_variable_attributes is false *)
               (* top / raw storage *)
-              match IntMap.find scope_id session.global_variables with
+              match IntMap.find scope_id debug_session.global_variables with
               | exception Not_found ->
                   (* NOTE: should always be found if [handle_scopes] is correct. *)
                   assert false

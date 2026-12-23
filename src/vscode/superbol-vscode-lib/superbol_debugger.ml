@@ -14,26 +14,6 @@
 
 open Vscode
 
-(* Build tasks of {!Superbol_tasks} *)
-let task_source = "SuperBOL"
-let build_task_name = "build executable (debug)"
-let module_build_task_name = "build module (debug)"
-
-(* Labels of the executable and module debug build tasks, if they exist. *)
-let find_superbol_build_tasks () =
-  let open Promise.Syntax in
-  let find tasks name =
-    let is_task t =
-      Task.source t = task_source && Task.name t = name in
-    if List.exists is_task tasks
-    then Some (Printf.sprintf "%s: %s" task_source name)
-    else None
-  in
-  let filter = TaskFilter.create ~type_:Superbol_tasks.type_ () in
-  let+ tasks = Tasks.fetchTasks ~filter () in
-  (find tasks build_task_name,
-   find tasks module_build_task_name)
-
 module GdbDebugConfiguration = struct
   open Interop
   include Interface.Extend (DebugConfiguration) ()
@@ -62,6 +42,9 @@ module GdbDebugConfiguration = struct
     val entryPoint : t -> string or_undefined [@@js.get]
     val sourceDirs : t -> string maybe_list [@@js.get]
     val cobolModules : t -> string maybe_list [@@js.get]
+    (* Set by VS Code before resolveDebugConfiguration, even without
+       launch.json: run without debugging (Ctrl+F5) *)
+    val noDebug : t -> bool or_undefined [@@js.get]
 
     val set_name: t -> string -> unit [@@js.set]
     val set_type: t -> string -> unit [@@js.set]
@@ -84,7 +67,7 @@ module GdbDebugConfiguration = struct
     val set_cobolModules : t -> string maybe_list -> unit [@@js.set]
 
     val create :
-      name:string -> type_:string -> request:string
+      name:string -> type_:string -> request:string -> ?noDebug:bool
       -> ?preLaunchTask:string -> ?gdbServerAddress:string
       -> ?program:string -> ?args:string list -> ?cwd:string
       -> ?env:string Interop.Dict.t -> ?verbose:bool
@@ -114,58 +97,24 @@ let program_id text =
   in
   List.find_map line_program_id (String.split_on_char '\n' text)
 
+(* [path_setting name] is the path given by the setting [superbol.name],
+   with a leading [~/] replaced by [${userHome}/]: VS Code substitutes this
+   variable in debug configurations, but nothing expands [~] for the
+   programs that the DAP server runs *)
+let path_setting name =
+  let path = Superbol_config.string name in
+  if String.starts_with ~prefix:"~/" path
+  then "${userHome}" ^ String.sub path 1 (String.length path - 1)
+  else path
+
 module GdbConfigurationProvider = struct
 
-  (* This function is called only when creating a new launch.json.
-     It is not called when adding configurations to launch.json:
-     in this case, only snippets from package.json are used.
-     Ideally, the code here should match the snippets in package.json. *)
+  (* No configurations besides the initialConfigurations of package.json,
+     with which VS Code creates a launch.json (an empty list, as VS Code
+     fails if None is returned) *)
   let provideDebugConfigurations ~folder:_ ?token:_ () :
     DebugConfiguration.t list ProviderResult.t =
-    let open Promise.Syntax in
-    `Promise (
-      let+ (build_task, module_build_task) = find_superbol_build_tasks () in
-      (* Without program, the active file is built and debugged *)
-      let current_file_config = GdbDebugConfiguration.create
-          ~name:"SuperBOL: debug current file"
-          ~type_:"superbol-gdb"
-          ~request:"launch"
-          ?preLaunchTask:build_task
-          ~useCobcrun:false
-          ~terminal:true ()
-      in
-      let current_file_module_config = GdbDebugConfiguration.create
-          ~name:"SuperBOL: debug current file as a module"
-          ~type_:"superbol-gdb"
-          ~request:"launch"
-          ?preLaunchTask:module_build_task
-          ~useCobcrun:true
-          ~terminal:true ()
-      in
-      let program_config = GdbDebugConfiguration.create
-          ~name:"SuperBOL: debug program"
-          ~type_:"superbol-gdb"
-          ~request:"launch"
-          ~program:"myprogram"
-          ~args:[]
-          ~terminal:true ()
-      in
-      let attach_local_config = GdbDebugConfiguration.create
-          ~name:"SuperBOL: debug running program"
-          ~type_:"superbol-gdb"
-          ~request:"attach"
-          ~cobolModules:["${file}"] ()
-      in
-      let attach_remote_config = GdbDebugConfiguration.create
-          ~name:"SuperBOL: debug through running gdbserver"
-          ~type_:"superbol-gdb"
-          ~request:"attach"
-          ~gdbServerAddress:"host:port"
-          ~cobolModules:["${file}"] ()
-      in
-      Some [current_file_config; current_file_module_config; program_config;
-            attach_local_config; attach_remote_config]
-    )
+    `Value (Some [])
 
   (* This function is called when lauching/attaching a program.
      The input config is populated with whatever task has been
@@ -183,16 +132,15 @@ module GdbConfigurationProvider = struct
     `Promise (
       (* Without launch.json, VS Code gives an empty configuration (that is
            the only one without our type) *)
-      let* () =
-        if type_ config = None then begin
-          let+ (_build_task, module_build_task) = find_superbol_build_tasks () in
-          set_name config "SuperBOL: default debug";
-          set_type config "superbol-gdb";
-          set_request config "launch";
-          set_preLaunchTask config module_build_task;
-          set_useCobcrun config (Some true)
-        end else Promise.return ()
-      in
+      if type_ config = None then begin
+        set_name config "SuperBOL: default debug";
+        set_type config "superbol-gdb";
+        set_request config "launch";
+        set_preLaunchTask config
+          (Some (if noDebug config = Some true then "SuperBOL: build module"
+                 else "SuperBOL: build module (debug)"));
+        set_useCobcrun config (Some true)
+      end;
       match name config, type_ config, request config with
       | None, _, _ ->
           error "The debug configuration has no \"name\""
@@ -206,7 +154,7 @@ module GdbConfigurationProvider = struct
             set_verbose config (Some false);
           if gdbPath config = None then
             set_gdbPath config
-              (Some (Superbol_config.string "debugger.gdbPath"));
+              (Some (path_setting "debugger.gdbPath"));
           if displayVariableAttributes config = None then
             set_displayVariableAttributes config
               (Some (Superbol_config.bool "debugger.displayVariableAttributes"));
@@ -215,8 +163,11 @@ module GdbConfigurationProvider = struct
           else begin
             if cobcrunPath config = None then
               set_cobcrunPath config
-                (Some (Superbol_config.string "debugger.cobcrunPath"));
-            let libcobpath = Superbol_config.string "debugger.libcobPath" in
+                (Some (path_setting "debugger.cobcrunPath"));
+            (* Without debugging, the program runs in a terminal by default *)
+            if noDebug config = Some true && terminal config = None then
+              set_terminal config (Some (Ojs.bool_to_js true));
+            let libcobpath = path_setting "debugger.libcobPath" in
             if libcobpath <> "" then begin
               let env = env config in
               let libpath =

@@ -14,8 +14,9 @@
 
 (** Handlers of the GDB events. *)
 
-(** [setup session ctx] sets the handlers for GDB events. *)
-val setup: Session.t -> Cobol_debugger.Context.t -> unit
+(** [setup session debug_session] sets the handlers for the events of the GDB of
+    [debug_session]. *)
+val setup: Session.t -> Session.debug_session -> unit
 
 (** [on_output_event session kind output] sends [output] to the client, as a
     line of the category of [kind]. *)

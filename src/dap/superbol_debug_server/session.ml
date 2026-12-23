@@ -20,8 +20,8 @@ open Cobol_debugger.Types
 type int_or_string = Int of int | String of string
 type var_cat = Local | Global
 
-(* Terminal where the debugged program runs (see {!Terminal}) *)
-type terminal =
+(* Where the standard streams of the debugged program go (see {!Terminal}) *)
+type debuggee_io =
   (* Terminal, external or integrated: its tty, and the [pid] of the holder
      process that keeps it busy (see [Terminal.holder_command]) *)
   | Tty of { name : string; pid : int }
@@ -36,6 +36,25 @@ type terminal =
       stream : (Gdb_lwt.Types.output_kind * string) Lwt_stream.t;
     }
 
+(* A program debugged under GDB, by launch or attach *)
+type debug_session = {
+  ctx : Cobol_debugger.Context.t;
+  debuggee_io : debuggee_io option;
+  (* Resolved once the outputs of the program, if they do not go to a
+     terminal, are sent to the client *)
+  program_output_sent : unit Lwt.t;
+  variable_handles : (int_or_string * var_cat) Handles.t;
+  mutable global_variables : Debugger_variable.t list Lwt.t IntMap.t;
+}
+
+(* What runs the program, if the server started it *)
+type debug_state =
+  (* Also when a terminal runs the program without debugging *)
+  | Not_attached
+  | Debugging of debug_session
+  (* Without debugging, its outputs read by the server *)
+  | Running_without_debug of Lwt_process.process_full
+
 type t = {
   (* Connection with the client *)
   client : Debug_rpc.t;
@@ -44,18 +63,9 @@ type t = {
   (* Set by launch or attach: debug messages are sent to the client *)
   mutable verbose : bool;
   (* Set by launch or attach *)
-  mutable debug_ctx : Cobol_debugger.Context.t option;
-  (* Set by launch: the program runs without debugging *)
-  mutable no_debug : bool;
-  (* Set by launch *)
-  mutable terminal : terminal option;
-  (* Resolved once the outputs of the program, if they do not go to a
-     terminal, are sent to the client *)
-  mutable program_output_sent : unit Lwt.t;
-  (* Set by launch or attach *)
   mutable display_variable_attributes : bool;
-  variable_handles : (int_or_string * var_cat) Handles.t;
-  mutable global_variables : Debugger_variable.t list Lwt.t IntMap.t;
+  (* Set by launch or attach *)
+  mutable state : debug_state;
 }
 
 let create client =
@@ -63,27 +73,23 @@ let create client =
     client;
     supports_run_in_terminal = false;
     verbose = false;
-    debug_ctx = None;
-    no_debug = false;
-    terminal = None;
-    program_output_sent = Lwt.return_unit;
     display_variable_attributes = false;
-    variable_handles = Handles.create Handles.var_handles_start;
-    global_variables = IntMap.empty;
+    state = Not_attached;
   }
+
+(* [f debug_session], or fails with a [Not_started] error if GDB is not
+   started *)
+let with_debug_session session f =
+  match session.state with
+  | Debugging debug_session -> f debug_session
+  | Not_attached | Running_without_debug _ ->
+      Custom_protocol.raise_error ~kind:Not_started
+        "The debugger is not started"
 
 (* [f ctx], or fails with a [Not_started] error if GDB is not started *)
 let with_debug_ctx session f =
-  match session.debug_ctx with
-  | Some ctx -> f ctx
-  | None ->
-      Custom_protocol.raise_error ~kind:Not_started
-        "The debugger is not started"
+  with_debug_session session (fun debug_session -> f debug_session.ctx)
 
 (* [f gdb], or fails with a [Not_started] error if GDB is not started *)
 let with_gdb session f =
-  match session.debug_ctx with
-  | Some ctx -> f ctx.gdb
-  | None ->
-      Custom_protocol.raise_error ~kind:Not_started
-        "The debugger is not started"
+  with_debug_session session (fun debug_session -> f debug_session.ctx.gdb)

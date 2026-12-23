@@ -83,12 +83,106 @@ let read_output kind pipe =
           Lwt_io.close ic);
   stream
 
-(* [setup session kind target] opens a terminal of [kind] for the program
-   [target]; the integrated terminal is opened by the client of [session], if
-   it supports it. Without terminal, the output of the program goes to pipes
+(* Starts opening the requested terminal, and returns a promise resolved with
+   [None], after a warning, if it fails; never resolved otherwise.
+   This promise can be cancelled whenever the failure of the terminal does not
+   matter anymore. *)
+let exec_in_terminal (session : Session.t) ~title ~cwd ?(env = []) ~hold
+    (kind : Custom_protocol.Terminal_option.t) command : _ option Lwt.t =
+  (* Starts [terminal], searched in the [PATH], with [args], preceded by its
+     [hold_option] if [hold] *)
+  let spawn_terminal ?hold_option terminal args =
+    let args =
+      match hold_option with
+      | Some option when hold -> option :: args
+      | _ -> args
+    in
+    let env = if env = [] then None else Some (Custom_protocol.Env.full env) in
+    match%lwt
+      (Lwt_process.open_process_none ?env ~cwd
+         ("", Array.of_list (terminal :: args)))#status
+    with
+    | WEXITED 127 when not Sys.win32 ->
+        (* The code of the child of [Lwt_process] that failed to execute
+           [terminal]: the terminals themselves do not exit with the code of
+           the program (unlike [cmd /c start /wait] on Windows, where a
+           missing [terminal] raises [Unix_error] instead) *)
+        Log.warn session (fun k -> k "%s not found" terminal);
+        Lwt.return None
+    | _ ->
+        (* Even with another exit code: a terminal that stays open after the
+           program may exit with one once closed *)
+        fst (Lwt.task ())
+    | exception Unix.Unix_error (error, _, _) ->
+        Log.warn session (fun k ->
+            k "%s failed to start: %s" terminal (Unix.error_message error));
+        Lwt.return None
+  in
+  (* Has the client run [command] in its terminal of [terminal_kind] (in
+     which the settings of the user apply) *)
+  let run_in_terminal terminal_kind =
+    let env =
+      List.fold_left
+        (fun dict (name, value) ->
+           Debug_protocol.String_opt_dict.add name (Some value) dict)
+        Debug_protocol.String_opt_dict.empty env
+    in
+    let arguments =
+      Debug_protocol.Run_in_terminal_command.Arguments.make
+        ~kind:terminal_kind ~title ~cwd ~env ~args:command ()
+    in
+    (* Not cancelled with the promise, which would cancel the request *)
+    match%lwt
+      Lwt.no_cancel
+        (Debug_rpc.exec_command session.client
+           (module Debug_protocol.Run_in_terminal_command) arguments)
+    with
+    | _ -> fst (Lwt.task ())
+    | exception Debug_rpc.Request_failed (message, error) ->
+        let reason =
+          match error, message with
+          | Some { format; _ }, _ | None, Some (Custom format) -> format
+          | _ -> "unknown error"
+        in
+        Log.warn session (fun k ->
+            k "The client failed to open a terminal: %s" reason);
+        Lwt.return None
+  in
+  match kind with
+  | Gnome_terminal ->
+      (* No option to stay open *)
+      spawn_terminal "gnome-terminal" ("--title" :: title :: "--" :: command)
+  | Konsole ->
+      spawn_terminal ~hold_option:"--hold" "konsole"
+        ("--title" :: title :: "--separate" :: "--nofork" :: "-e" :: command)
+  | Xfce4_terminal ->
+      spawn_terminal ~hold_option:"--hold" "xfce4-terminal"
+        ("--title" :: title :: "--execute" :: command)
+  | External when session.supports_run_in_terminal ->
+      (* VS Code answers once the external terminal is closed *)
+      run_in_terminal External
+  | Integrated | Default_terminal when session.supports_run_in_terminal ->
+      run_in_terminal Integrated
+  | Integrated ->
+      Log.warn session (fun k ->
+          k "The client does not support integrated terminal");
+      Lwt.return None
+  | External | Default_terminal when Sys.win32 ->
+      (* A new console, closed with the program. The command line of [cmd] is
+         given as is (with a leading '\000'): [Lwt_process] would quote it as
+         an argument, which [cmd] does not undo. *)
+      spawn_terminal "cmd"
+        [ "\000/s /c " ^ Filename.quote_command "start" (title :: command) ]
+  | Xterm | External | Default_terminal ->
+      spawn_terminal ~hold_option:"-hold" "xterm"
+        ("-title" :: title :: "-e" :: command)
+  | No_terminal -> assert false (* handled by the callers *)
+
+(* [setup_debuggee_io session ~title kind] opens a terminal ready to
+   accept debuggee IO. If no terminal is requested, open pipes for the output
    instead *)
-let setup (session : Session.t) (kind : Custom_protocol.Terminal_option.t)
-    target : Session.terminal Lwt.t =
+let setup_debuggee_io (session : Session.t) ~title
+    (kind : Custom_protocol.Terminal_option.t) : Session.debuggee_io Lwt.t =
   let output_pipes () =
     let stdout = Ez_pipe.create () in
     let stderr = Ez_pipe.create () in
@@ -108,84 +202,10 @@ let setup (session : Session.t) (kind : Custom_protocol.Terminal_option.t)
       Custom_protocol.raise_error ~kind:Invalid_configuration
         "Only the default terminal is available on Windows"
   | _ -> (
-      let disp_target =
-        if String.length target > 50 then
-          "..." ^ String.sub target (String.length target - 50) 50
-        else target
-      in
-      let title = "SuperBOL Debug - " ^ disp_target in
       let id = gen_id () in
-      let command = holder_command id in
-      (* Return a promise that resolves on failure, and should be cancelled
-         whenever we are not interested in it anymore. *)
-      let spawn command =
-        let terminal = command.(0) in
-        match%lwt (Lwt_process.open_process_none ("", command))#status with
-        | WEXITED 0 ->
-            (* Wait forever for commands that immediately return beacuse they
-               interact with a terminal server (such as gnome-terminal) *)
-            fst (Lwt.task ())
-        | WEXITED 127 ->
-            Log.warn session (fun k -> k "%s not found" terminal);
-            Lwt.return None
-        | WEXITED code ->
-            Log.warn session (fun k -> k "%s exited with code %d" terminal code);
-            Lwt.return None
-        | WSIGNALED signal | WSTOPPED signal ->
-            Log.warn session (fun k ->
-                k "%s was killed by signal %d" terminal signal);
-            Lwt.return None
-      in
-      (* Has the client run [command] in its terminal of [terminal_kind] (in
-         which the settings of the user apply); resolved, after a warning, if
-         it fails *)
-      let run_in_terminal terminal_kind =
-        let arguments =
-          Debug_protocol.Run_in_terminal_command.Arguments.make
-            ~kind:terminal_kind ~title ~cwd:(Sys.getcwd ())
-            ~args:[ "sh"; "-c"; command ] ()
-        in
-        (* Not cancelled with the promise, which would cancel the request *)
-        match%lwt
-          Lwt.no_cancel
-            (Debug_rpc.exec_command session.client
-               (module Debug_protocol.Run_in_terminal_command) arguments)
-        with
-        | _ -> fst (Lwt.task ()) (* never resolved *)
-        | exception Debug_rpc.Request_failed (message, error) ->
-            let reason =
-              match error, message with
-              | Some { format; _ }, _ | None, Some (Custom format) -> format
-              | _ -> "unknown error"
-            in
-            Log.warn session (fun k ->
-                k "The client failed to open a terminal: %s" reason);
-            Lwt.return None
-      in
-      (* Resolved with [None] if the terminal fails *)
       let spawn_failure =
-        match kind with
-        | Gnome_terminal ->
-            spawn [| "gnome-terminal"; "--title"; title; "--";
-                     "sh"; "-c"; command |]
-        | Konsole ->
-            spawn [| "konsole"; "--title"; title; "--separate"; "--nofork";
-                     "-e"; "sh"; "-c"; command |]
-        | Xfce4_terminal ->
-            spawn [| "xfce4-terminal"; "--title"; title; "--execute";
-                     "sh"; "-c"; command |]
-        | External when session.supports_run_in_terminal ->
-            (* VS Code answers once the external terminal is closed *)
-            run_in_terminal External
-        | Integrated | Default_terminal when session.supports_run_in_terminal ->
-            run_in_terminal Integrated
-        | Integrated ->
-            Log.warn session (fun k ->
-                k "The client does not support integrated terminal");
-            Lwt.return None
-        | Xterm | External | Default_terminal ->
-            spawn [| "xterm"; "-title"; title; "-e"; "sh"; "-c"; command |]
-        | No_terminal -> assert false (* handled above *)
+        exec_in_terminal session ~title ~cwd:(Sys.getcwd ()) ~hold:false kind
+          [ "sh"; "-c"; holder_command id ]
       in
       (* The first one to resolve cancels the other *)
       match%lwt Lwt.pick [ find_tty_retry session id; spawn_failure ] with
@@ -197,8 +217,9 @@ let setup (session : Session.t) (kind : Custom_protocol.Terminal_option.t)
           output_pipes ())
 
 (* TODO: closing the terminal of the program belongs to the code that opened
-   it (see [setup]), which should do it on the [Terminated] event. *)
-let close (term : Session.terminal) =
+   it (see [setup_debuggee_io]), which should do it on the [Terminated]
+   event. *)
+let close (term : Session.debuggee_io) =
   match term with
   | Tty { pid; _ } -> Unix.kill pid Sys.sigterm
   | New_console -> ()
@@ -207,7 +228,7 @@ let close (term : Session.terminal) =
       Ez_pipe.delete stderr
 
 (* Standard streams of the program, for GDB *)
-let inferior_io (term : Session.terminal) : Gdb_lwt.Commands.inferior_io =
+let to_gdb_io (term : Session.debuggee_io) : Gdb_lwt.Commands.inferior_io =
   match term with
   | Tty { name; _ } -> Tty (Filename.concat "/dev" name)
   | New_console -> New_console
@@ -217,7 +238,7 @@ let inferior_io (term : Session.terminal) : Gdb_lwt.Commands.inferior_io =
 
 (* Lines of the outputs of the program that do not go to a terminal, with
    their kind; the stream ends when the program has closed its outputs *)
-let program_output (term : Session.terminal) =
+let program_output (term : Session.debuggee_io) =
   match term with
   | Tty _ | New_console -> Lwt_stream.of_list []
   | Output_pipes { stream; _ } -> stream

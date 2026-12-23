@@ -402,6 +402,23 @@ type customEditor = {
 }
 [@@deriving json_encoding,show]
 
+type debugConfigurationSnippet = {
+  debugconfsnippet_label : string ; (* in the IntelliSense of launch.json *)
+  debugconfsnippet_description : string option ;
+  debugconfsnippet_body : any ;
+  (* the configuration, where strings may contain snippet syntax *)
+}
+[@@deriving json_encoding,show]
+
+let debugConfigurationSnippet
+    ~label:debugconfsnippet_label
+    ?description:debugconfsnippet_description
+    debugconfsnippet_body
+  =
+  { debugconfsnippet_label ;
+    debugconfsnippet_description ;
+    debugconfsnippet_body }
+
 type debugger = {
   debugger_type : string ; (* unique ID *)
   debugger_label : string ; (* user visible name of this debugger in the UI *)
@@ -431,7 +448,7 @@ type debugger = {
   (* lists launch configurations that are used to populate an initial
      launch.json. *)
 
-  debugger_configurationSnippets : any list ; [@dft []]
+  debugger_configurationSnippets : debugConfigurationSnippet list ; [@dft []]
   (* lists launch configurations that are available through
      IntelliSense when editing a launch.json. *)
 
