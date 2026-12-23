@@ -362,6 +362,11 @@
                   "xfce4-terminal"
                 ]
               },
+              "noDebug": {
+                "type": "boolean",
+                "description": "Run the program without debugging, as with Ctrl+F5",
+                "default": false
+              },
               "gdbPath": {
                 "type": "string",
                 "markdownDescription": "Path to the GDB executable; defaults to the `superbol.debugger.gdbPath` setting",
@@ -446,7 +451,115 @@
             }
           }
         },
+        "initialConfigurations": [
+          {
+            "name": "SuperBOL: run current file",
+            "type": "superbol-gdb",
+            "request": "launch",
+            "noDebug": true,
+            "preLaunchTask": "SuperBOL: build executable",
+            "useCobcrun": false,
+            "terminal": true
+          },
+          {
+            "name": "SuperBOL: run current file as a module",
+            "type": "superbol-gdb",
+            "request": "launch",
+            "noDebug": true,
+            "preLaunchTask": "SuperBOL: build module",
+            "useCobcrun": true,
+            "terminal": true
+          },
+          {
+            "name": "SuperBOL: debug current file",
+            "type": "superbol-gdb",
+            "request": "launch",
+            "preLaunchTask": "SuperBOL: build executable (debug)",
+            "useCobcrun": false,
+            "terminal": true
+          },
+          {
+            "name": "SuperBOL: debug current file as a module",
+            "type": "superbol-gdb",
+            "request": "launch",
+            "preLaunchTask": "SuperBOL: build module (debug)",
+            "useCobcrun": true,
+            "terminal": true
+          },
+          {
+            "name": "SuperBOL: debug running program",
+            "type": "superbol-gdb",
+            "request": "attach",
+            "cobolModules": [
+              "${file}"
+            ]
+          }
+        ],
         "configurationSnippets": [
+          {
+            "label": "SuperBOL: run program",
+            "description": "Run a program built beforehand, without debugging",
+            "body": {
+              "name": "${2:SuperBOL: run program}",
+              "type": "superbol-gdb",
+              "request": "launch",
+              "noDebug": true,
+              "program": "${3:<myprogram>}",
+              "args": [],
+              "terminal": true
+            }
+          },
+          {
+            "label": "SuperBOL: debug program",
+            "description": "Debug a program built beforehand",
+            "body": {
+              "name": "${2:SuperBOL: debug program}",
+              "type": "superbol-gdb",
+              "request": "launch",
+              "program": "${3:<myprogram>}",
+              "args": [],
+              "terminal": true
+            }
+          },
+          {
+            "label": "SuperBOL: debug through running gdbserver",
+            "description": "Connect to a running gdbserver, given by its address",
+            "body": {
+              "name": "${2:SuperBOL: debug through running gdbserver}",
+              "type": "superbol-gdb",
+              "request": "attach",
+              "gdbServerAddress": "${3:<host>:<port>}",
+              "cobolModules": [
+                "$${_:{file}}"
+              ]
+            }
+          },
+          {
+            "label": "SuperBOL: run current file",
+            "description": "Build the active file as an executable, and run it without debugging",
+            "body": {
+              "name": "${2:SuperBOL: run current file}",
+              "type": "superbol-gdb",
+              "request": "launch",
+              "noDebug": true,
+              "preLaunchTask": "SuperBOL: build executable",
+              "useCobcrun": false,
+              "terminal": true
+            }
+          },
+          {
+            "label": "SuperBOL: run current file as a module",
+            "description": "Build the active file as a module, and run it with cobcrun without debugging",
+            "body": {
+              "name": "${2:SuperBOL: run current file as a module}",
+              "type": "superbol-gdb",
+              "request": "launch",
+              "noDebug": true,
+              "preLaunchTask": "SuperBOL: build module",
+              "useCobcrun": true,
+              "terminal": true
+            }
+          },
           {
             "label": "SuperBOL: debug current file",
             "description": "Build the active file as an executable, and debug it",
@@ -472,37 +585,12 @@
             }
           },
           {
-            "label": "SuperBOL: debug program",
-            "description": "Debug a program built beforehand",
-            "body": {
-              "name": "${2:SuperBOL: debug program}",
-              "type": "superbol-gdb",
-              "request": "launch",
-              "program": "${3:myprogram}",
-              "args": [],
-              "terminal": true
-            }
-          },
-          {
             "label": "SuperBOL: debug running program",
             "description": "Attach to a running process, given by its PID",
             "body": {
               "name": "${2:SuperBOL: debug running program}",
               "type": "superbol-gdb",
               "request": "attach",
-              "cobolModules": [
-                "$${_:{file}}"
-              ]
-            }
-          },
-          {
-            "label": "SuperBOL: debug through running gdbserver",
-            "description": "Connect to a running gdbserver, given by its address",
-            "body": {
-              "name": "${2:SuperBOL: debug through running gdbserver}",
-              "type": "superbol-gdb",
-              "request": "attach",
-              "gdbServerAddress": "${3:host:port}",
               "cobolModules": [
                 "$${_:{file}}"
               ]

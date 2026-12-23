@@ -15,7 +15,7 @@
 open EzCompat
 open Types
 
-type debuggee_kind =
+type start_mode =
   | Launched  (* GDB runs the program, and kills it when it exits *)
   | Attached  (* GDB attached to a running program, and detaches at exit *)
 
@@ -63,7 +63,7 @@ type step_action =
 type t = {
   gdb : Gdb_lwt.Process.t;
   logger : Log.t;
-  debuggee_kind : debuggee_kind;
+  start_mode : start_mode;
   mutable started : bool;
   mutable map : Source_map.t;
   (* Breakpoints inserted in GDB, by their id in GDB *)
@@ -82,11 +82,11 @@ type t = {
   mutable step_action : step_action;
 }
 
-let create ~gdb ~logger ~debuggee_kind ~map =
+let create ~gdb ~logger ~start_mode ~map =
   {
     gdb;
     logger;
-    debuggee_kind;
+    start_mode;
     started = false;
     map;
     breakpoints = IntMap.empty;

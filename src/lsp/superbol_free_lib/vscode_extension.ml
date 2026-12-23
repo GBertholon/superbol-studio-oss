@@ -113,6 +113,144 @@ let grammars =
   ]
 
 
+(* Snippets of the debug configurations of launch.json *)
+let initial_configuration_snippets = [
+  Manifest.debugConfigurationSnippet
+    ~label:"SuperBOL: run current file"
+    ~description:"Build the active file as an executable, and run it without \
+                  debugging"
+    (Manifest.any {| {
+        "name": "${2:SuperBOL: run current file}",
+        "type": "superbol-gdb",
+        "request": "launch",
+        "noDebug": true,
+        "preLaunchTask": "SuperBOL: build executable",
+        "useCobcrun": false,
+        "terminal": true
+      } |});
+  Manifest.debugConfigurationSnippet
+    ~label:"SuperBOL: run current file as a module"
+    ~description:"Build the active file as a module, and run it with cobcrun \
+                  without debugging"
+    (Manifest.any {| {
+        "name": "${2:SuperBOL: run current file as a module}",
+        "type": "superbol-gdb",
+        "request": "launch",
+        "noDebug": true,
+        "preLaunchTask": "SuperBOL: build module",
+        "useCobcrun": true,
+        "terminal": true
+      } |});
+  Manifest.debugConfigurationSnippet
+    ~label:"SuperBOL: debug current file"
+    ~description:"Build the active file as an executable, and debug it"
+    (Manifest.any {| {
+        "name": "${2:SuperBOL: debug current file}",
+        "type": "superbol-gdb",
+        "request": "launch",
+        "preLaunchTask": "SuperBOL: build executable (debug)",
+        "useCobcrun": false,
+        "terminal": true
+      } |});
+  Manifest.debugConfigurationSnippet
+    ~label:"SuperBOL: debug current file as a module"
+    ~description:"Build the active file as a module, and debug it with cobcrun"
+    (Manifest.any {| {
+        "name": "${2:SuperBOL: debug current file as a module}",
+        "type": "superbol-gdb",
+        "request": "launch",
+        "preLaunchTask": "SuperBOL: build module (debug)",
+        "useCobcrun": true,
+        "terminal": true
+      } |});
+  Manifest.debugConfigurationSnippet
+    ~label:"SuperBOL: debug running program"
+    ~description:"Attach to a running process, given by its PID"
+    (Manifest.any {| {
+        "name": "${2:SuperBOL: debug running program}",
+        "type": "superbol-gdb",
+        "request": "attach",
+        "cobolModules": [ "$${_:{file}}" ]
+      } |});
+]
+
+(* Adds snippets of the debug configurations of launch.json where a field
+   needs to be filled in *)
+let configuration_snippets =
+  Manifest.debugConfigurationSnippet
+    ~label:"SuperBOL: run program"
+    ~description:"Run a program built beforehand, without debugging"
+    (Manifest.any {| {
+        "name": "${2:SuperBOL: run program}",
+        "type": "superbol-gdb",
+        "request": "launch",
+        "noDebug": true,
+        "program": "${3:<myprogram>}",
+        "args": [],
+        "terminal": true
+      } |}) ::
+  Manifest.debugConfigurationSnippet
+    ~label:"SuperBOL: debug program"
+    ~description:"Debug a program built beforehand"
+    (Manifest.any {| {
+        "name": "${2:SuperBOL: debug program}",
+        "type": "superbol-gdb",
+        "request": "launch",
+        "program": "${3:<myprogram>}",
+        "args": [],
+        "terminal": true
+      } |}) ::
+  Manifest.debugConfigurationSnippet
+    ~label:"SuperBOL: debug through running gdbserver"
+    ~description:"Connect to a running gdbserver, given by its address"
+    (Manifest.any {| {
+        "name": "${2:SuperBOL: debug through running gdbserver}",
+        "type": "superbol-gdb",
+        "request": "attach",
+        "gdbServerAddress": "${3:<host>:<port>}",
+        "cobolModules": [ "$${_:{file}}" ]
+      } |}) ::
+  initial_configuration_snippets
+
+(* The bodies of [initial_configuration_snippets], as written in a new
+   launch.json: their placeholders [${name:text}] are replaced by their
+   [text] (so that [$${_:{file}}] becomes [${file}]) *)
+let initial_configurations =
+  let plain_string s =
+    let text = Buffer.create (String.length s) in
+    (* The position of the brace that closes the placeholder whose text
+       starts at [i], with [depth] braces opened in this text *)
+    let rec closing_brace i depth =
+      match s.[i] with
+      | '{' -> closing_brace (i + 1) (depth + 1)
+      | '}' when depth = 0 -> i
+      | '}' -> closing_brace (i + 1) (depth - 1)
+      | _ -> closing_brace (i + 1) depth
+    in
+    let rec copy i =
+      if i < String.length s then
+        match String.index_from_opt s i ':' with
+        | Some colon when String.length s > i + 1
+                       && s.[i] = '$' && s.[i + 1] = '{' ->
+            let stop = closing_brace (colon + 1) 0 in
+            Buffer.add_string text (String.sub s (colon + 1) (stop - colon - 1));
+            copy (stop + 1)
+        | _ ->
+            Buffer.add_char text s.[i];
+            copy (i + 1)
+    in
+    copy 0;
+    Buffer.contents text
+  in
+  let rec plain : any -> any = function
+    | `String s -> `String (plain_string s)
+    | `A values -> `A (List.map plain values)
+    | `O fields -> `O (List.map (fun (key, value) -> key, plain value) fields)
+    | value -> value
+  in
+  List.map (fun snippet -> plain snippet.debugconfsnippet_body)
+    initial_configuration_snippets
+
 let debuggers =
   [
     Manifest.debugger "superbol-gdb"
@@ -171,6 +309,11 @@ let debuggers =
                                                 "konsole",
                                                 "xfce4-terminal"
                                         ]
+                                },
+                                "noDebug": {
+                                        "type": "boolean",
+                                        "description": "Run the program without debugging, as with Ctrl+F5",
+                                        "default": false
                                 },
                                 "gdbPath": {
                                         "type": "string",
@@ -250,65 +393,8 @@ let debuggers =
                         }
                 }
         } |})
-      ~configurationSnippets: [
-        Manifest.any {| {
-                                "label": "SuperBOL: debug current file",
-                                "description": "Build the active file as an executable, and debug it",
-                                "body": {
-                                        "name": "${2:SuperBOL: debug current file}",
-                                        "type": "superbol-gdb",
-                                        "request": "launch",
-                                        "preLaunchTask": "SuperBOL: build executable (debug)",
-                                        "useCobcrun": false,
-                                        "terminal": true
-                                }
-                        } |};
-        Manifest.any {| {
-                                "label": "SuperBOL: debug current file as a module",
-                                "description": "Build the active file as a module, and debug it with cobcrun",
-                                "body": {
-                                        "name": "${2:SuperBOL: debug current file as a module}",
-                                        "type": "superbol-gdb",
-                                        "request": "launch",
-                                        "preLaunchTask": "SuperBOL: build module (debug)",
-                                        "useCobcrun": true,
-                                        "terminal": true
-                                }
-                        } |};
-        Manifest.any {| {
-                                "label": "SuperBOL: debug program",
-                                "description": "Debug a program built beforehand",
-                                "body": {
-                                        "name": "${2:SuperBOL: debug program}",
-                                        "type": "superbol-gdb",
-                                        "request": "launch",
-                                        "program": "${3:myprogram}",
-                                        "args": [],
-                                        "terminal": true
-                                }
-                        } |};
-        Manifest.any {| {
-                                "label": "SuperBOL: debug running program",
-                                "description": "Attach to a running process, given by its PID",
-                                "body": {
-                                        "name": "${2:SuperBOL: debug running program}",
-                                        "type": "superbol-gdb",
-                                        "request": "attach",
-                                        "cobolModules": [ "$${_:{file}}" ]
-                                }
-                        } |};
-        Manifest.any {| {
-                                "label": "SuperBOL: debug through running gdbserver",
-                                "description": "Connect to a running gdbserver, given by its address",
-                                "body": {
-                                        "name": "${2:SuperBOL: debug through running gdbserver}",
-                                        "type": "superbol-gdb",
-                                        "request": "attach",
-                                        "gdbServerAddress": "${3:host:port}",
-                                        "cobolModules": [ "$${_:{file}}" ]
-                                }
-                        } |};
-      ]
+      ~initialConfigurations:initial_configurations
+      ~configurationSnippets:configuration_snippets
   ]
 
 let breakpoints =
