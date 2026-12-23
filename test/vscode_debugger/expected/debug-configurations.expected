@@ -10,6 +10,7 @@ Debug configurations
   ok      F5 on a file in a sub-directory
   ok      F5 on a file whose name contains a space
   ok      the launch configuration snippet builds and debugs the active file
+  ok      "terminal": "integrated" runs the program in the integrated terminal
   ok      a launch configuration with only a type and a request debugs the active file
   ok      a launch configuration can build and debug an executable
   ok      an executable is debugged without cobcrun when useCobcrun is not given
@@ -17,5 +18,6 @@ Debug configurations
   ok      environment variables are passed to the program
   ok      the program runs in a configured working directory
   ok      Ctrl+F5 with a launch configuration runs the program
+  ok      Ctrl+F5 with "terminal": false shows the outputs in the debug console
   ok      a launch configuration with a fixed program debugs that program
   ok      F5 without a build task nor a built program reports the missing program

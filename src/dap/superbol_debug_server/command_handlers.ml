@@ -339,24 +339,29 @@ let handle_stack_trace (session : Session.t)
   let levels = Option.value ~default:0 args.levels in
   let max_level = if levels <> 0 then Some levels else None in
   let%lwt stack =
-    try%lwt
-      Session.with_debug_ctx session (fun ctx ->
-          let%lwt frames =
-            Gdb_lwt.Commands.stack_list_frames ctx.gdb ?thread ?max_level ()
-          in
-          Lwt.return (List.map (Cobol_debugger.Frames.cobol_frame ctx) frames))
-    with _exn -> Lwt.return []
+    Session.with_debug_ctx session (fun ctx ->
+        let%lwt frames =
+          Gdb_lwt.Commands.stack_list_frames ctx.gdb ?thread ?max_level ()
+        in
+        Lwt.return (List.map (Cobol_debugger.Frames.cobol_frame ctx) frames))
   in
   let stack_frames =
     List.map
       (fun (elem : Stack.t) ->
-         let source =
-           Source.make ~name:(Filename.basename elem.file) ~path:elem.file
-             ~source_reference:0 ()
+         (* Without source, VS Code does not select the frame when the
+            program stops, but the first one with a source *)
+         let source, line =
+           match elem.location with
+           | Some (file, line) ->
+               (Some
+                  (Source.make ~name:(Filename.basename file) ~path:file
+                     ~source_reference:0 ()),
+                line)
+           | None -> (None, 0)
          in
          Stack_frame.make
            ~id:(encode_frame_id args.thread_id elem.level)
-           ~name:elem.function_ ~source ~line:elem.line ~column:0
+           ~name:elem.function_ ?source ~line ~column:0
            ())
       stack
   in

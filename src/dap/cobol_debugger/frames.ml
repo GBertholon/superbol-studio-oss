@@ -24,13 +24,13 @@ let cobol_frame (ctx : Context.t) { level; func; from; file; line } =
     | None, Some from -> from
     | _ -> ""
   in
-  let file, line =
+  let location =
     match (file, line) with
     | Some file, Some line ->
         begin match Source_map.get_line_cobol ctx.map file line with
-          | Some sline -> (sline.cob_file, sline.cob_line)
-          | None -> (file, line)
+          | Some sline -> Some (sline.cob_file, sline.cob_line)
+          | None -> Some (file, line)
         end
-    | _ -> ("(unknown)", 0)
+    | _ -> None
   in
-  Stack.{ level; function_; file; line }
+  Stack.{ level; function_; location }

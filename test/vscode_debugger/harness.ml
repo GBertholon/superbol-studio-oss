@@ -657,8 +657,9 @@ let set_variable ~reference name value : string res =
 (** [Expected] tests check behaviors a COBOL debugger should have, and that
     the extension is believed to have: failures are regressions.  [Probe]
     tests check behaviors that the extension is suspected to get wrong:
-    failures point at likely bugs, and do not fail the run. *)
-type kind = Expected | Probe
+    failures point at likely bugs, and do not fail the run.  [Skipped] tests
+    are not run on this platform, for the given reason. *)
+type kind = Expected | Probe | Skipped of string
 
 type test =
   {
@@ -676,6 +677,12 @@ let probe title prog body = { title; kind = Probe; prepare = build prog; body }
 let expected_with title prepare body = { title; kind = Expected; prepare; body }
 let probe_with title prepare body = { title; kind = Probe; prepare; body }
 
+(** [unix_only test] is [test], skipped on Windows. *)
+let unix_only test =
+  if Node.Process.platform = "win32"
+  then { test with kind = Skipped "not on Windows" }
+  else test
+
 type suite = { suite: string; tests: test list }
 
 type outcome = { test: test; suite_name: string; result: (unit, string) result }
@@ -684,17 +691,24 @@ let run_test ~workdir ~suite_name test : outcome Promise.t =
   let open Promise.Syntax in
   Buffer.clear diagnostics;
   let* result =
-    with_timeout ~ms:test_timeout_ms ~what:"waiting for the test to end"
-      (let open Promise.Result.Syntax in
-       let* ctx = test.prepare ~workdir in
-       test.body ctx) in
+    match test.kind with
+    | Skipped _ -> Promise.return (Ok ())
+    | Expected | Probe ->
+        with_timeout ~ms:test_timeout_ms ~what:"waiting for the test to end"
+          (let open Promise.Result.Syntax in
+           let* ctx = test.prepare ~workdir in
+           test.body ctx) in
   let* () = stop_debugging () in
   let label = match test.kind, result with
     | Expected, Ok () -> "ok      "
     | Expected, Error _ -> "FAIL    "
     | Probe, Ok () -> "no bug  "
-    | Probe, Error _ -> "BUG?    " in
-  let details = match result with Ok () -> "" | Error msg -> "\n            -> " ^ msg in
+    | Probe, Error _ -> "BUG?    "
+    | Skipped _, _ -> "skipped " in
+  let details = match test.kind, result with
+    | Skipped reason, _ -> "\n            -> " ^ reason
+    | _, Ok () -> ""
+    | _, Error msg -> "\n            -> " ^ msg in
   log "  %s%s%s%s" label test.title details
     (if Result.is_error result then Buffer.contents diagnostics else "");
   add_to_transcript "  %s%s%s" label test.title details;
@@ -708,6 +722,11 @@ let summary outcomes =
   log "";
   log "Expected behaviors: %d ok, %d FAILED" (count Expected true) (count Expected false);
   log "Probes for suspected bugs: %d BUG?, %d no bug" (count Probe false) (count Probe true);
+  let skipped =
+    List.length (List.filter (fun o ->
+        match o.test.kind with Skipped _ -> true | Expected | Probe -> false)
+        outcomes) in
+  if skipped > 0 then log "Skipped tests: %d" skipped;
   let bugs = List.filter (fun o -> o.test.kind = Probe && Result.is_error o.result) outcomes in
   if bugs <> [] then begin
     log "";

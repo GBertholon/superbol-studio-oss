@@ -32,6 +32,12 @@ let snippet = {|{ "name": "SuperBOL: debug current file as a module", "type": "s
 
 let minimal = {|{ "name": "minimal", "type": "superbol-gdb", "request": "launch" }|}
 
+(** A configuration that debugs the active file as a module in [terminal]. *)
+let in_terminal terminal = Printf.sprintf
+    {|{ "name": "in terminal", "type": "superbol-gdb", "request": "launch",
+        "preLaunchTask": "SuperBOL: build module (debug)", "useCobcrun": true,
+        "terminal": %s }|} terminal
+
 (** Opens [file] with a breakpoint on [line], and presses F5. *)
 let f5_at ?(file = "hello.cbl") ?(line = display_line) ctx : stop res =
   let* () = open_file ctx file in
@@ -51,6 +57,19 @@ let check_marker ?(marker = "hello.out") ?(text = "HELLO") ?timeout ctx =
     let* contents = file_contents ?timeout ctx marker in
     check (contains ~sub:text contents) "%s contains %S" marker contents
   end
+
+(** Checks that F5 stops at a breakpoint, and that the program then runs to
+    its end in a terminal of VS Code: its output is not in the debug
+    console. *)
+let check_runs_in_a_terminal ctx =
+  let* _ = f5_at ctx in
+  let* () = to_end "continue" in
+  let* () = check_marker ctx in
+  let* () =
+    check (Vscode.Window.terminals () <> []) "%s" (describe_terminals ())
+  in
+  let output = program_output () in
+  check (not (contains ~sub:"HELLO" output)) "program output: %S" output
 
 let args_program = [ "args.cbl", {|       IDENTIFICATION DIVISION.
        PROGRAM-ID. args.
@@ -116,8 +135,16 @@ let suite = { suite = "Debug configurations"; tests = [
           debug_run ();
           let* () = check_marker ctx in
           let* r = prelaunch_task () in
-          check (task_label r = "SuperBOL: build module" && not (has_arg "-g" r))
-            "%s" (describe_run r));
+          let* () =
+            check (task_label r = "SuperBOL: build module" && not (has_arg "-g" r))
+              "%s" (describe_run r)
+          in
+          (* By default, it runs in the integrated terminal *)
+          let* () =
+            check (Vscode.Window.terminals () <> []) "%s" (describe_terminals ())
+          in
+          let output = program_output () in
+          check (not (contains ~sub:"HELLO" output)) "program output: %S" output);
 
     expected_with "F5 rebuilds the program after it changed" (in_project hello) (fun ctx ->
         let* () = open_file ctx "hello.cbl" in
@@ -170,6 +197,11 @@ let suite = { suite = "Debug configurations"; tests = [
       (in_project hello ~launch:(launch_json [ snippet ])) (fun ctx ->
           let* _ = f5_at ctx in
           ok ());
+
+    (* The integrated terminal has no tty for the program on Windows *)
+    unix_only (expected_with "\"terminal\": \"integrated\" runs the program in the integrated terminal"
+      (in_project hello ~launch:(launch_json [ in_terminal {|"integrated"|} ]))
+      check_runs_in_a_terminal);
 
     expected_with "a launch configuration with only a type and a request debugs the active file"
       (in_project hello ~launch:(launch_json [ minimal ])) (fun ctx ->
@@ -228,6 +260,15 @@ let suite = { suite = "Debug configurations"; tests = [
           let* () = open_file ctx "hello.cbl" in
           debug_run ();
           check_marker ctx);
+
+    expected_with "Ctrl+F5 with \"terminal\": false shows the outputs in the debug console"
+      (in_project hello ~launch:(launch_json [ in_terminal "false" ])) (fun ctx ->
+          let* () = open_file ctx "hello.cbl" in
+          debug_run ();
+          let* () = check_marker ctx in
+          (* The session ends with the program *)
+          let* () = terminated () in
+          check_output ~sub:"HELLO");
 
     expected_with "a launch configuration with a fixed program debugs that program"
       (in_project (("other.cbl", marker_program ~id:"other" ~marker:"other.out" ()) :: hello)

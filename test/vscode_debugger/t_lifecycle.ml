@@ -114,7 +114,7 @@ let suite = { suite = "Session lifecycle"; tests = [
         diagnose "[output and console: %S]" all;
         check (contains ~sub:"ITEM" all) "no mention of ITEM in the output or debug console");
 
-    probe "program output is shown as soon as it is printed" hello (fun ctx ->
+    expected "program output is shown as soon as it is printed" hello (fun ctx ->
         let* _ = start ctx "hello.cbl" ~bps:[bp "hello.cbl" 5] in
         (* Give the output some time to reach the debug console. *)
         let* printed = Promise.map Result.ok (wait_for_output ~timeout:500 "Hello from COBOL") in
@@ -126,15 +126,22 @@ let suite = { suite = "Session lifecycle"; tests = [
         let* looping = Promise.map Result.ok (wait_for_output ~timeout:event_timeout_ms "looping") in
         let* () = check looping "the program did not start" in
         let* s = pause () in
-        check (file_of s = Some "loop.cbl" && List.mem (line_of s) [8; 9; 10])
-          "paused at %s:%d" (Option.value (file_of s) ~default:"?") (line_of s));
+        (* Where the program stops varies from one run to the next: only the
+           log tells it *)
+        diagnose "[paused at %s:%d]"
+          (Option.value (file_of s) ~default:"?") (line_of s);
+        match file_of s with
+        | Some "loop.cbl" ->
+            check (List.mem (line_of s) [8; 9; 10])
+              "paused in loop.cbl, outside its loop"
+        | _ -> check false "paused outside loop.cbl");
 
     probe "a runtime error stops the program at the faulty statement" rterr (fun ctx ->
         let* () = launch ctx "rterr.cbl" in
         let* s = next_stop () in
         expect_int ~what:"stop" 10 (line_of s));
 
-    probe "the debug console does not show gdb's internal messages" hello (fun ctx ->
+    expected "the debug console does not show gdb's internal messages" hello (fun ctx ->
         let* () = launch ctx "hello.cbl" in
         let* () = terminated () in
         let console = console_output () in
