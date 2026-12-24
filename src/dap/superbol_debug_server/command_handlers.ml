@@ -177,7 +177,7 @@ let program_to_run (args : Launch_command.Arguments.t) =
   else (executable, args.args)
 
 let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
-  session.verbose <- args.verbose;
+  session.show_debug_logs <- args.show_debug_logs;
   session.display_variable_attributes <- args.display_variable_attributes;
   Log.debug session (fun k ->
       k "Launch arguments: %a" Launch_command.Arguments.pp args);
@@ -219,7 +219,7 @@ let handle_launch (session : Session.t) (args : Launch_command.Arguments.t) =
     Debug_rpc.send_event session.client (module Initialized_event) ()
 
 let handle_attach (session : Session.t) (args : Attach_command.Arguments.t) =
-  session.verbose <- args.verbose;
+  session.show_debug_logs <- args.show_debug_logs;
   session.display_variable_attributes <- args.display_variable_attributes;
   Log.debug session (fun k ->
       k "Attach arguments: %a" Attach_command.Arguments.pp args);

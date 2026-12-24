@@ -61,7 +61,7 @@ type t = {
   (* Set by initialize: the client can be sent [runInTerminal] requests *)
   mutable supports_run_in_terminal : bool;
   (* Set by launch or attach: debug messages are sent to the client *)
-  mutable verbose : bool;
+  mutable show_debug_logs : bool;
   (* Set by launch or attach *)
   mutable display_variable_attributes : bool;
   (* Set by launch or attach *)
@@ -72,7 +72,7 @@ let create client =
   {
     client;
     supports_run_in_terminal = false;
-    verbose = false;
+    show_debug_logs = false;
     display_variable_attributes = false;
     state = Not_attached;
   }

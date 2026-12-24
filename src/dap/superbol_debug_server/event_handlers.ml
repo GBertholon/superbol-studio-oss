@@ -84,7 +84,7 @@ let on_library_unloaded_event ctx lib =
 
 let on_output_event (session : Session.t) kind output =
   match kind with
-  | Console when not session.verbose ->
+  | Console when not session.show_debug_logs ->
       Lwt.return_unit
   | Program_stdout | Program_stderr | Log | Console ->
       let output =

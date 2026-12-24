@@ -16,8 +16,8 @@
 
 (** {1 Messages of a client session} *)
 
-(** [debug session msgf] sends a debug message, shown only if the session is
-    [verbose] *)
+(** [debug session msgf] sends a debug message, shown only if the session
+    shows debug logs *)
 val debug : Session.t -> 'a Gdb_lwt.Log.msgf -> unit
 
 (** [warn session msgf] sends a warning *)
@@ -25,7 +25,7 @@ val warn : Session.t -> 'a Gdb_lwt.Log.msgf -> unit
 
 (** [gdb_logger session] and [cobol_logger session] send the warnings to the
     client as output events, and the other log messages only if the
-    [session] is verbose. *)
+    [session] shows debug logs. *)
 val gdb_logger: Session.t -> Gdb_lwt.Log.t
 val cobol_logger: Session.t -> Cobol_debugger.Log.t
 

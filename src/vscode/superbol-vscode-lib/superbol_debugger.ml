@@ -33,7 +33,7 @@ module GdbDebugConfiguration = struct
     val args : t -> string maybe_list [@@js.get]
     val cwd : t -> string or_undefined [@@js.get]
     val env : t -> string Interop.Dict.t [@@js.get]
-    val verbose : t -> bool or_undefined [@@js.get]
+    val showDebugLogs : t -> bool or_undefined [@@js.get]
     val displayVariableAttributes : t -> bool or_undefined [@@js.get]
     val terminal : t -> Ojs.t or_undefined [@@js.get]
     val gdbPath : t -> string or_undefined [@@js.get]
@@ -56,7 +56,7 @@ module GdbDebugConfiguration = struct
     val set_args : t -> string maybe_list -> unit [@@js.set]
     val set_cwd : t -> string or_undefined -> unit [@@js.set]
     val set_env : t -> string Interop.Dict.t -> unit [@@js.set]
-    val set_verbose : t -> bool or_undefined -> unit [@@js.set]
+    val set_showDebugLogs : t -> bool or_undefined -> unit [@@js.set]
     val set_displayVariableAttributes : t -> bool or_undefined -> unit [@@js.set]
     val set_terminal : t -> Ojs.t or_undefined -> unit [@@js.set]
     val set_gdbPath : t -> string or_undefined -> unit [@@js.set]
@@ -70,7 +70,7 @@ module GdbDebugConfiguration = struct
       name:string -> type_:string -> request:string -> ?noDebug:bool
       -> ?preLaunchTask:string -> ?gdbServerAddress:string
       -> ?program:string -> ?args:string list -> ?cwd:string
-      -> ?env:string Interop.Dict.t -> ?verbose:bool
+      -> ?env:string Interop.Dict.t -> ?showDebugLogs:bool
       -> ?terminal:bool -> ?useCobcrun:bool -> ?cobcrunPath:string
       -> ?sourceDirs:string list -> ?cobolModules:string list
       -> unit -> t [@@js.builder]]
@@ -134,7 +134,7 @@ module GdbConfigurationProvider = struct
            the only one without our type) *)
       if type_ config = None then begin
         set_name config "SuperBOL: default debug";
-        set_type config "superbol-gdb";
+        set_type config "superbol";
         set_request config "launch";
         set_preLaunchTask config
           (Some (if noDebug config = Some true then "SuperBOL: build module"
@@ -144,14 +144,14 @@ module GdbConfigurationProvider = struct
       match name config, type_ config, request config with
       | None, _, _ ->
           error "The debug configuration has no \"name\""
-      | _, type_, _ when type_ <> Some "superbol-gdb" ->
-          error "The \"type\" of the debug configuration must be \"superbol-gdb\""
+      | _, type_, _ when type_ <> Some "superbol" ->
+          error "The \"type\" of the debug configuration must be \"superbol\""
       | _, _, request when request <> Some "launch" && request <> Some "attach" ->
           error "The \"request\" of the debug configuration must be \"launch\" \
                  or \"attach\""
       | _ ->
-          if verbose config = None then
-            set_verbose config (Some false);
+          if showDebugLogs config = None then
+            set_showDebugLogs config (Some false);
           if gdbPath config = None then
             set_gdbPath config
               (Some (path_setting "debugger.gdbPath"));
@@ -348,11 +348,11 @@ let provide_evaluatable_expression instance ~document ~position ~token =
 let register_adapter instance extension ~command =
   ExtensionContext.subscribe extension
     ~disposable:(Debug.registerDebugConfigurationProvider
-                   ~debugType:"superbol-gdb"
+                   ~debugType:"superbol"
                    ~provider:(GdbConfigurationProvider.create ()) ());
   ExtensionContext.subscribe extension
     ~disposable:(Debug.registerDebugAdapterDescriptorFactory
-                   ~debugType:"superbol-gdb"
+                   ~debugType:"superbol"
                    ~factory:(GdbAdapterDescriptorFactory.create command) ());
   ExtensionContext.subscribe extension
     ~disposable:(Languages.registerEvaluatableExpressionProvider

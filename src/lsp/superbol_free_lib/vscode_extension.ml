@@ -121,7 +121,7 @@ let initial_configuration_snippets = [
                   debugging"
     (Manifest.any {| {
         "name": "${2:SuperBOL: run current file}",
-        "type": "superbol-gdb",
+        "type": "superbol",
         "request": "launch",
         "noDebug": true,
         "preLaunchTask": "SuperBOL: build executable",
@@ -134,7 +134,7 @@ let initial_configuration_snippets = [
                   without debugging"
     (Manifest.any {| {
         "name": "${2:SuperBOL: run current file as a module}",
-        "type": "superbol-gdb",
+        "type": "superbol",
         "request": "launch",
         "noDebug": true,
         "preLaunchTask": "SuperBOL: build module",
@@ -146,7 +146,7 @@ let initial_configuration_snippets = [
     ~description:"Build the active file as an executable, and debug it"
     (Manifest.any {| {
         "name": "${2:SuperBOL: debug current file}",
-        "type": "superbol-gdb",
+        "type": "superbol",
         "request": "launch",
         "preLaunchTask": "SuperBOL: build executable (debug)",
         "useCobcrun": false,
@@ -157,7 +157,7 @@ let initial_configuration_snippets = [
     ~description:"Build the active file as a module, and debug it with cobcrun"
     (Manifest.any {| {
         "name": "${2:SuperBOL: debug current file as a module}",
-        "type": "superbol-gdb",
+        "type": "superbol",
         "request": "launch",
         "preLaunchTask": "SuperBOL: build module (debug)",
         "useCobcrun": true,
@@ -168,7 +168,7 @@ let initial_configuration_snippets = [
     ~description:"Attach to a running process, given by its PID"
     (Manifest.any {| {
         "name": "${2:SuperBOL: debug running program}",
-        "type": "superbol-gdb",
+        "type": "superbol",
         "request": "attach",
         "cobolModules": [ "$${_:{file}}" ]
       } |});
@@ -182,7 +182,7 @@ let configuration_snippets =
     ~description:"Run a program built beforehand, without debugging"
     (Manifest.any {| {
         "name": "${2:SuperBOL: run program}",
-        "type": "superbol-gdb",
+        "type": "superbol",
         "request": "launch",
         "noDebug": true,
         "program": "${3:<myprogram>}",
@@ -194,7 +194,7 @@ let configuration_snippets =
     ~description:"Debug a program built beforehand"
     (Manifest.any {| {
         "name": "${2:SuperBOL: debug program}",
-        "type": "superbol-gdb",
+        "type": "superbol",
         "request": "launch",
         "program": "${3:<myprogram>}",
         "args": [],
@@ -205,7 +205,7 @@ let configuration_snippets =
     ~description:"Connect to a running gdbserver, given by its address"
     (Manifest.any {| {
         "name": "${2:SuperBOL: debug through running gdbserver}",
-        "type": "superbol-gdb",
+        "type": "superbol",
         "request": "attach",
         "gdbServerAddress": "${3:<host>:<port>}",
         "cobolModules": [ "$${_:{file}}" ]
@@ -253,7 +253,7 @@ let initial_configurations =
 
 let debuggers =
   [
-    Manifest.debugger "superbol-gdb"
+    Manifest.debugger "superbol"
       ~label: "SuperBOL Debugger for GnuCOBOL"
       ~languages: ["cobol"; "COBOL"]
       ~configurationAttributes:
@@ -275,22 +275,22 @@ let debuggers =
                                 "cwd": {
                                         "type": "string",
                                         "description": "Working directory of the program, if not the workspace folder",
-                                        "default": null
+                                        "default": "${workspaceFolder}"
                                 },
                                 "env": {
                                         "type": "object",
                                         "markdownDescription": "Environment variables.\n\nExample: `{ \"COB_LIBRARY_PATH\": \"/usr/lib/cobol/modules\" }`",
-                                        "default": null
+                                        "default": {}
                                 },
-                                "verbose": {
+                                "showDebugLogs": {
                                         "type": "boolean",
-                                        "description": "Debug interactions with gdb",
+                                        "description": "Show the internal logs of the debugger (DAP server, GDB commands and replies) in the debug console",
                                         "default": false
                                 },
                                 "displayVariableAttributes": {
                                         "type": "boolean",
                                         "markdownDescription": "Display storage property and field attributes (e.g. size of alphanumerics, digits and scale of numerics); defaults to the `superbol.debugger.displayVariableAttributes` setting",
-                                        "default": null
+                                        "default": false
                                 },
                                 "terminal": {
                                         "type": [
@@ -318,25 +318,26 @@ let debuggers =
                                 "gdbPath": {
                                         "type": "string",
                                         "markdownDescription": "Path to the GDB executable; defaults to the `superbol.debugger.gdbPath` setting",
-                                        "default": null
+                                        "default": "gdb"
                                 },
                                 "useCobcrun": {
                                         "type": "boolean",
                                         "markdownDescription": "Run the program as a module of `cobcrun`; when absent, guessed from the build outputs (use `cobcrun` if there is a module but no executable)",
-                                        "default": null
+                                        "default": true
                                 },
                                 "cobcrunPath": {
                                         "type": "string",
                                         "markdownDescription": "Path to the GnuCOBOL runtime (typically `cobcrun`)",
-                                        "default": null
+                                        "default": "cobcrun"
                                 },
                                 "entryPoint": {
                                         "type": "string",
                                         "markdownDescription": "Entry point (`PROGRAM-ID` or `ENTRY`) of the module run with `cobcrun`, if it is not named after the module; when `program` is absent, the first `PROGRAM-ID` of the active file",
-                                        "default": null
+                                        "default": "MYPROG"
                                 },
                                 "sourceDirs": {
                                         "type": "array",
+                                        "items": { "type": "string" },
                                         "markdownDescription": "Where to find the source code, in addition to the workspace folder.\n\nExample: `[ \"/usr/share/cobol/sources\" ]`",
                                         "default": []
                                 },
@@ -351,15 +352,15 @@ let debuggers =
                 "attach": {
                         "required": [],
                         "properties": {
-                                "verbose": {
+                                "showDebugLogs": {
                                         "type": "boolean",
-                                        "description": "Debug interactions with gdb",
+                                        "description": "Show the internal logs of the debugger (DAP server, GDB commands and replies) in the debug console",
                                         "default": false
                                 },
                                 "displayVariableAttributes": {
                                         "type": "boolean",
                                         "markdownDescription": "Display storage property and field attributes (e.g. size of alphanumerics, digits and scale of numerics); defaults to the `superbol.debugger.displayVariableAttributes` setting",
-                                        "default": null
+                                        "default": false
                                 },
                                 "pid": {
                                         "type": [
@@ -367,20 +368,21 @@ let debuggers =
                                                 "string"
                                         ],
                                         "markdownDescription": "PID of the process to attach to; asked at each session if absent, unless `gdbServerAddress` is given",
-                                        "default": null
+                                        "default": 1234
                                 },
                                 "gdbServerAddress": {
                                         "type": "string",
                                         "markdownDescription": "Address (`host:port`) of a `gdbserver` to connect to, instead of attaching to a local process",
-                                        "default": null
+                                        "default": "localhost:2345"
                                 },
                                 "gdbPath": {
                                         "type": "string",
                                         "markdownDescription": "Path to the GDB executable; defaults to the `superbol.debugger.gdbPath` setting",
-                                        "default": null
+                                        "default": "gdb"
                                 },
                                 "sourceDirs": {
                                         "type": "array",
+                                        "items": { "type": "string" },
                                         "markdownDescription": "Where to find the source code, in addition to the workspace folder.\n\nExample: `[ \"/usr/share/cobol/sources\" ]`",
                                         "default": []
                                 },

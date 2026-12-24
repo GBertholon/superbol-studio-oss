@@ -26,15 +26,15 @@ let launch_json configs = Printf.sprintf {|{ "version": "0.2.0", "configurations
     (String.concat ", " configs)
 
 (** The "SuperBOL: debug current file as a module" snippet of [package.json]. *)
-let snippet = {|{ "name": "SuperBOL: debug current file as a module", "type": "superbol-gdb",
+let snippet = {|{ "name": "SuperBOL: debug current file as a module", "type": "superbol",
                  "request": "launch", "preLaunchTask": "SuperBOL: build module (debug)",
                  "useCobcrun": true, "terminal": true }|}
 
-let minimal = {|{ "name": "minimal", "type": "superbol-gdb", "request": "launch" }|}
+let minimal = {|{ "name": "minimal", "type": "superbol", "request": "launch" }|}
 
 (** A configuration that debugs the active file as a module in [terminal]. *)
 let in_terminal terminal = Printf.sprintf
-    {|{ "name": "in terminal", "type": "superbol-gdb", "request": "launch",
+    {|{ "name": "in terminal", "type": "superbol", "request": "launch",
         "preLaunchTask": "SuperBOL: build module (debug)", "useCobcrun": true,
         "terminal": %s }|} terminal
 
@@ -214,7 +214,7 @@ let suite = { suite = "Debug configurations"; tests = [
 
     expected_with "a launch configuration can build and debug an executable"
       (in_project hello ~launch:(launch_json [
-           {|{ "name": "exe", "type": "superbol-gdb", "request": "launch",
+           {|{ "name": "exe", "type": "superbol", "request": "launch",
              "preLaunchTask": "SuperBOL: build executable (debug)",
              "useCobcrun": false }|} ])) (fun ctx ->
           let* _ = f5_at ctx in
@@ -222,14 +222,14 @@ let suite = { suite = "Debug configurations"; tests = [
 
     expected_with "an executable is debugged without cobcrun when useCobcrun is not given"
       (in_project hello ~launch:(launch_json [
-           {|{ "name": "exe", "type": "superbol-gdb", "request": "launch",
+           {|{ "name": "exe", "type": "superbol", "request": "launch",
              "preLaunchTask": "SuperBOL: build executable (debug)" }|} ])) (fun ctx ->
           let* _ = f5_at ctx in
           ok ());
 
     expected_with "arguments are passed to the program"
       (in_project args_program ~launch:(launch_json [
-           {|{ "name": "args", "type": "superbol-gdb", "request": "launch",
+           {|{ "name": "args", "type": "superbol", "request": "launch",
              "preLaunchTask": "SuperBOL: build module (debug)",
              "args": [ "one", "two" ] }|} ])) (fun ctx ->
           let* () = open_file ctx "args.cbl" in
@@ -238,7 +238,7 @@ let suite = { suite = "Debug configurations"; tests = [
 
     expected_with "environment variables are passed to the program"
       (in_project args_program ~launch:(launch_json [
-           {|{ "name": "env", "type": "superbol-gdb", "request": "launch",
+           {|{ "name": "env", "type": "superbol", "request": "launch",
              "preLaunchTask": "SuperBOL: build module (debug)",
              "env": { "GREETING": "bonjour" } }|} ])) (fun ctx ->
           let* () = open_file ctx "args.cbl" in
@@ -247,7 +247,7 @@ let suite = { suite = "Debug configurations"; tests = [
 
     expected_with "the program runs in a configured working directory"
       (in_project (("run/README", "the program runs here\n") :: hello) ~launch:(launch_json [
-           {|{ "name": "cwd", "type": "superbol-gdb", "request": "launch",
+           {|{ "name": "cwd", "type": "superbol", "request": "launch",
              "preLaunchTask": "SuperBOL: build module (debug)",
              "cwd": "${workspaceFolder}/run" }|} ])) (fun ctx ->
           let* () = open_file ctx "hello.cbl" in
@@ -273,7 +273,7 @@ let suite = { suite = "Debug configurations"; tests = [
     expected_with "a launch configuration with a fixed program debugs that program"
       (in_project (("other.cbl", marker_program ~id:"other" ~marker:"other.out" ()) :: hello)
          ~launch:(launch_json [
-             {|{ "name": "hello", "type": "superbol-gdb", "request": "launch",
+             {|{ "name": "hello", "type": "superbol", "request": "launch",
                "program": "hello" }|} ])) (fun ctx ->
           (* With a program, F5 builds nothing: build it beforehand *)
           let* () = open_file ctx "hello.cbl" in
