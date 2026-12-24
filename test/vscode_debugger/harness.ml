@@ -18,7 +18,7 @@
 open Vscode_debug
 open Debug_protocol
 
-let debug_type = "superbol-gdb"
+let debug_type = "superbol"
 let extension_id = "OCamlPro.SuperBOL"
 (* Longest wait for an event of the debug session: the GDB 11.2 of the
    GnuCOBOL installer for Windows sometimes stalls for 21s *)

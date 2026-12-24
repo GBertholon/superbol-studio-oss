@@ -194,7 +194,7 @@ module Launch_command = struct
       env : Env.t; [@default []]
       terminal : Terminal_option.t; [@default No_terminal]
 
-      verbose : bool; [@default false]
+      show_debug_logs : bool; [@key "showDebugLogs"] [@default false]
       display_variable_attributes : bool;
       [@key "displayVariableAttributes"] [@default false]
       gdb_path : string; [@key "gdbPath"] [@default "gdb"]
@@ -226,7 +226,7 @@ module Attach_command = struct
       pid : int option; [@default None]
       gdb_server_address : string option; [@key "gdbServerAddress"] [@default None]
 
-      verbose : bool; [@default false]
+      show_debug_logs : bool; [@key "showDebugLogs"] [@default false]
       display_variable_attributes : bool;
       [@key "displayVariableAttributes"] [@default false]
       gdb_path : string; [@key "gdbPath"] [@default "gdb"]
